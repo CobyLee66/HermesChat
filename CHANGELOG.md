@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-15
+
 ### Changed
 
 - Scheduled-task rows now surface every action inline — pause/resume, run
@@ -25,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   obtain the remote session token". The gateway Webapp stopped embedding
   `__HERMES_SESSION_TOKEN__` in its page, so the SSH transport now falls back
   to reading the gateway's persisted browser credential
-  (`<hermes home>/webapp/session-token`) over the existing SSH session.
+  (`<hermes home>/webapp/session-token`) over the existing SSH session. The
+  lookup also works under zsh's unmatched-glob rules (the default macOS login
+  shell).
   Direct-mode connections have no SSH file channel and still need that token
   filled in manually on v1.0.4+.
 
@@ -309,7 +313,8 @@ of this release: the APK is signed with the public debug keystore, desktop
 packages are unsigned, and LAN tunnel/direct traffic is plaintext HTTP/WS by
 design.
 
-[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/CobyLee66/HermesChat/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/CobyLee66/HermesChat/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/CobyLee66/HermesChat/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/CobyLee66/HermesChat/compare/v0.2.3...v0.2.4
