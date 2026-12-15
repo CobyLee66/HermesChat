@@ -1,11 +1,18 @@
+/// <reference types="node" />
+
 /**
  * SSH 复用 9119 时的 token 获取：
  * - 旧版 dashboard 首页仍嵌 __HERMES_SESSION_TOKEN__；
  * - Hermes 1.0.4+ Webapp 首页不再嵌 token，改读 gateway 的浏览器凭据文件。
  */
 
+import {spawnSync} from 'child_process';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'fs';
+import {tmpdir} from 'os';
+import {join} from 'path';
+
 import * as HermesSsh from '../src/ssh/HermesSsh';
-import {SshTunnelTransport} from '../src/ssh/transport';
+import {SshTunnelTransport, WEBAPP_TOKEN_FILE_CMD} from '../src/ssh/transport';
 
 jest.mock('../src/ssh/HermesSsh', () => ({
   isAvailable: true,
@@ -104,5 +111,51 @@ describe('SshTunnelTransport 复用 9119 的 token 获取', () => {
     await expect(transport().connect()).rejects.toThrow(
       '未能获取远端 session token',
     );
+  });
+});
+
+// 只测命令本身，不经过 Jest mock 的 HermesSsh；用于钉住 zsh 的未匹配 glob 行为。
+const zsh = spawnSync('zsh', ['-c', 'exit 0']);
+const itZsh = zsh.status === 0 ? it : it.skip;
+
+function readTokenWithZsh(home: string): string {
+  const result = spawnSync('zsh', ['-c', WEBAPP_TOKEN_FILE_CMD], {
+    env: {...process.env, HOME: home, HERMES_HOME: ''},
+    encoding: 'utf8',
+  });
+  return result.stdout.trim();
+}
+
+describe('Webapp 凭据文件读取命令的 shell 兼容性', () => {
+  itZsh('zsh 下没有 profile 凭据时也会读取根 home 的凭据', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hermes-token-'));
+    try {
+      mkdirSync(join(home, '.hermes', 'webapp'), {recursive: true});
+      writeFileSync(
+        join(home, '.hermes', 'webapp', 'session-token'),
+        'root-token\n',
+      );
+
+      expect(readTokenWithZsh(home)).toBe('root-token');
+    } finally {
+      rmSync(home, {recursive: true, force: true});
+    }
+  });
+
+  itZsh('zsh 下 profile 级凭据仍可作为兜底', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hermes-token-'));
+    try {
+      mkdirSync(join(home, '.hermes', 'profiles', 'main', 'webapp'), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(home, '.hermes', 'profiles', 'main', 'webapp', 'session-token'),
+        'profile-token\n',
+      );
+
+      expect(readTokenWithZsh(home)).toBe('profile-token');
+    } finally {
+      rmSync(home, {recursive: true, force: true});
+    }
   });
 });

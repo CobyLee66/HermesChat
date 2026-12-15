@@ -35,12 +35,17 @@ export function extractToken(html: string): string | null {
  * 该凭据同样可作为 `X-Hermes-Session-Token` 与 `/api/ws?token=` 使用。
  * 旧版 dashboard 仍走 HTML 提取，提取失败时读取此文件兜底。
  * 根 home 优先；同时兼容 profile 级 gateway。只读，不修改 Hermes 服务端。
+ *
+ * 注意：profile 级 glob 必须放在第二个 for —— 放在同一个 for 的列表里时，
+ * zsh（macOS 默认 shell）会在检查根 home 前因未匹配的 glob 报
+ * `no matches found` 并中止整条命令，导致 token 永远为空。
  */
-const WEBAPP_TOKEN_FILE_CMD =
+export const WEBAPP_TOKEN_FILE_CMD =
   'for f in "${HERMES_HOME:-$HOME/.hermes}/webapp/session-token" ' +
-  '"$HOME/.hermes/webapp/session-token" ' +
-  '"$HOME"/.hermes/profiles/*/webapp/session-token; do ' +
-  'if [ -s "$f" ]; then cat "$f"; break; fi; done';
+  '"$HOME/.hermes/webapp/session-token"; do ' +
+  'if [ -s "$f" ]; then cat "$f"; exit 0; fi; done; ' +
+  'for f in "$HOME"/.hermes/profiles/*/webapp/session-token; do ' +
+  'if [ -s "$f" ]; then cat "$f"; exit 0; fi; done 2>/dev/null';
 
 function randomToken(): string {
   // 16 字节随机 hex；RN 无 crypto.getRandomValues 时的简易实现足够（仅会话令牌）
