@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content exceeds the viewport instead of being cut off. The run title (e.g.
   `FAILED · <error>`) also wraps fully instead of clamping to one line.
 
+### Fixed
+
+- SSH connections to a Hermes v1.0.4+ gateway no longer fail with "Could not
+  obtain the remote session token". The gateway Webapp stopped embedding
+  `__HERMES_SESSION_TOKEN__` in its page, so the SSH transport now falls back
+  to reading the gateway's persisted browser credential
+  (`<hermes home>/webapp/session-token`) over the existing SSH session.
+  Direct-mode connections have no SSH file channel and still need that token
+  filled in manually on v1.0.4+.
+
 ## [0.2.6] - 2026-11-07
 
 ### Fixed

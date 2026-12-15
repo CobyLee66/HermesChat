@@ -29,6 +29,19 @@ export function extractToken(html: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Hermes v1.0.4+ 的 gateway Webapp 不再把 session token 嵌进首页 HTML（改为
+ * 一次性 launch link），改为把浏览器凭据持久化到 `<hermes home>/webapp/session-token`；
+ * 该凭据同样可作为 `X-Hermes-Session-Token` 与 `/api/ws?token=` 使用。
+ * 旧版 dashboard 仍走 HTML 提取，提取失败时读取此文件兜底。
+ * 根 home 优先；同时兼容 profile 级 gateway。只读，不修改 Hermes 服务端。
+ */
+const WEBAPP_TOKEN_FILE_CMD =
+  'for f in "${HERMES_HOME:-$HOME/.hermes}/webapp/session-token" ' +
+  '"$HOME/.hermes/webapp/session-token" ' +
+  '"$HOME"/.hermes/profiles/*/webapp/session-token; do ' +
+  'if [ -s "$f" ]; then cat "$f"; break; fi; done';
+
 function randomToken(): string {
   // 16 字节随机 hex；RN 无 crypto.getRandomValues 时的简易实现足够（仅会话令牌）
   let s = '';
@@ -88,6 +101,11 @@ export class SshTunnelTransport implements Transport {
         5000,
       );
       token = extractToken(tk.stdout) ?? '';
+      if (!token) {
+        // Hermes 1.0.4+ Webapp：首页不再携带 token，改读 gateway 的浏览器凭据文件。
+        const webappToken = await HermesSsh.exec(WEBAPP_TOKEN_FILE_CMD, 5000);
+        token = webappToken.stdout.trim();
+      }
     }
 
     // §3.4 否则拉起新的 hermes serve

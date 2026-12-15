@@ -1,6 +1,6 @@
 # Hermes serve 协议速查（App 开发用）
 
-> 来源：本机 Hermes Agent v0.21.0 源码 + 实测。源码 ground truth（不确定时直接查）：
+> 来源：本机 Hermes Agent v0.21.0 源码 + 实测（2026-12-15 按 v1.0.4 补充 token 认证变化）。源码 ground truth（不确定时直接查）：
 > - `~/.hermes/hermes-agent/hermes_cli/web_server.py`（WS 握手、REST 路由）
 > - `~/.hermes/hermes-agent/tui_gateway/server.py` + `methods_*.py`（RPC 方法，搜 `@method`）
 > - `~/.hermes/hermes-agent/tui_gateway/ws.py`（WS 循环、事件推送）
@@ -16,7 +16,9 @@
   - 事件：`{"jsonrpc":"2.0","method":"event","params":{"type":"<事件名>","session_id":"<sid可选>","payload":{...}}}`
   - 全局广播事件无 session_id（如 `sessions.changed`、`skin.changed`）。
 - 认证（loopback 模式）：`ws://127.0.0.1:9119/api/ws?token=<SESSION_TOKEN>`；REST 用 header `X-Hermes-Session-Token: <token>`。
-- token 获取（优先级）：`HERMES_DASHBOARD_SESSION_TOKEN` 环境变量（启动时注入）> `--ssh-session-token-file <path>` > 随机生成（注入 SPA HTML：`GET /` → 正则 `__HERMES_SESSION_TOKEN__="([^"]+)"`，已实测可用）。App 侧「直连」配置类型（2026-09-08）用同一提取机制：`GET http://<host>:<port>/` 抓 SPA HTML（浏览器/桌面渲染层因跨源限制需经 vite dev proxy / 主进程代取），token 也可在配置中手动填写兜底。
+- token 获取（旧版 ≤ v0.23.4 的优先级）：`HERMES_DASHBOARD_SESSION_TOKEN` 环境变量（启动时注入）> `--ssh-session-token-file <path>` > 随机生成（注入 SPA HTML：`GET /` → 正则 `__HERMES_SESSION_TOKEN__="([^"]+)"`，已实测可用）。
+- **Hermes v1.0.4+（2026-12-15 升级后，实测）**：任何页面都不再携带 session token（上游 commit `cc06d52`：改为一次性 launch link）；gateway 把浏览器凭据持久化到 `<hermes home>/webapp/session-token`，实测该值可作为 WS `?token=` 与 REST `X-Hermes-Session-Token` 使用。SSH 隧道的 9119 复用分支在首页提取失败后只读该文件（`$HERMES_HOME` / `~/.hermes` / `~/.hermes/profiles/*` 顺序查找）；直连模式没有 SSH 文件通道，v1.0.4+ 需手动填写该 token（或改用 SSH 模式）。
+- App 侧「直连」配置类型（2026-09-08）的自动提取机制：`GET http://<host>:<port>/` 抓 SPA HTML（浏览器/桌面渲染层因跨源限制需经 vite dev proxy / 主进程代取）；旧版自动提取可用，token 也可在配置中手动填写兜底。
 - 直连模式注意：web_server 有 Host/Origin 校验（DNS-rebinding 防护）——渲染层经代理时须重写 Host/Origin 为上游地址（vite.config.ts 与 desktop/main.ts 同策略）；Android 原生 WS/fetch 不受 CORS 限制可直连任意 host:port，但 gateway 默认只监听 127.0.0.1，局域网设备直连需 `hermes serve --host 0.0.0.0`。
 - 连接建立后服务端立即推事件 `gateway.ready`，payload `{"skin": {...}, "change_events": true}`。
 - 公开 REST（无需认证）：`/api/health`、`/api/status`、`/api/config/defaults`。
