@@ -115,6 +115,25 @@ describe('sessions.refresh 断线容忍', () => {
     expect(useSessionsStore.getState().error).toBeNull();
   });
 
+  it('历史会话：session.list 固定携带 scope=stored（v1.0.4+ gateway 默认只返回 live）', async () => {
+    useConnectionStore.setState({state: 'ready'});
+    mockCall.mockImplementation(async (method: string) => {
+      if (method === 'session.list') {
+        return {sessions: [row('stored1')], scope: 'stored'};
+      }
+      throw new Error(`unexpected rpc: ${method}`);
+    });
+
+    await useSessionsStore.getState().refresh('main', true);
+
+    const listCall = mockCall.mock.calls.find(c => c[0] === 'session.list');
+    expect(listCall?.[1]).toEqual({
+      profile: 'main',
+      limit: 100,
+      scope: 'stored',
+    });
+  });
+
   it('reconnecting 态：等待重连接绪后拉取成功，不秒败（假空根因修复）', async () => {
     useConnectionStore.setState({state: 'reconnecting', reconnectAttempt: 0});
     mockCall.mockImplementation(async (method: string) => {

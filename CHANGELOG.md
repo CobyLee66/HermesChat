@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shell).
   Direct-mode connections have no SSH file channel and still need that token
   filled in manually on v1.0.4+.
+- Session history now appears again on Hermes v1.0.4+ gateways. Their
+  `session.list` defaults to live sessions only; the app now requests
+  `scope: "stored"` for both its own and other profiles' lists, so stored
+  sessions are listed again.
 
 ## [0.2.6] - 2026-11-07
 

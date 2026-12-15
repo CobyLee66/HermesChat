@@ -407,6 +407,11 @@ describe('sessions store refresh 分组', () => {
     expect(listCalls.map(c => (c[1] as {profile: string}).profile).sort()).toEqual(
       ['finance', 'main'],
     );
+    expect(
+      listCalls.every(
+        c => (c[1] as {scope?: string}).scope === 'stored',
+      ),
+    ).toBe(true);
   });
 
   it('main（大库宿主）视角：排除 finance 命名空间，保留自身与无映射行', async () => {

@@ -202,7 +202,9 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
       const map = await get().ensureNamespaceMap(force);
       const ownRaw = await rpc.call<{sessions?: SessionListRow[]}>(
         'session.list',
-        {profile, limit: 100},
+        // Hermes v1.0.4+ 的 gateway session authority 默认 scope='live'（仅当前
+        // 在线会话）；历史会话必须显式要求 stored，否则列表为空。
+        {profile, limit: 100, scope: 'stored'},
       );
       const own = ownRaw?.sessions ?? [];
 
@@ -213,7 +215,7 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
         try {
           const raw = await rpc.call<{sessions?: SessionListRow[]}>(
             'session.list',
-            {profile: host, limit: 100},
+            {profile: host, limit: 100, scope: 'stored'},
           );
           for (const r of raw?.sessions ?? []) {
             const e = map.byId[r.id];
