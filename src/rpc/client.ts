@@ -143,7 +143,14 @@ export class RpcClient {
             this.pending.delete(resp.id);
             clearTimeout(call.timer);
             if (resp.error) {
-              call.reject(new RpcError(resp.error.code, resp.error.message ?? 'rpc error'));
+              const message = resp.error.message ?? 'rpc error';
+              const code =
+                this.canonical &&
+                resp.error.code === 4001 &&
+                (message === 'not_found' || message === 'session not found')
+                  ? 4007
+                  : resp.error.code;
+              call.reject(new RpcError(code, message));
             } else {
               call.resolve(resp.result);
             }

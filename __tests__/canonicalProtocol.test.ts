@@ -500,7 +500,11 @@ class FakeWebSocket {
     const handler = FakeWebSocket.responses.shift();
     const result = handler ? handler(request) : snapshot({display_messages: []});
     queueMicrotask(() => {
-      this.emit({jsonrpc: '2.0', id: request.id, result});
+      if (result && typeof result === 'object' && 'error' in result) {
+        this.emit({jsonrpc: '2.0', id: request.id, error: (result as {error: unknown}).error});
+      } else {
+        this.emit({jsonrpc: '2.0', id: request.id, result});
+      }
     });
   }
 
@@ -591,6 +595,22 @@ describe('RpcClient canonical 握手集成', () => {
       args: {command: 'ls -la'},
       result: 'ok',
     });
+    client.disconnect();
+  });
+
+  it('canonical not_found 归一为现有恢复逻辑识别的 4007', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    FakeWebSocket.responses.push(
+      () => ({capabilities: [], session_create: {sources: ['gui'], parameters: []}}),
+      () => ({error: {code: 4001, message: 'not_found'}}),
+    );
+    ws.ready(true);
+    await pending;
+    await expect(
+      client.call('session.resume', {session_id: 'missing', profile: 'main'}),
+    ).rejects.toMatchObject({code: 4007, message: 'not_found'});
     client.disconnect();
   });
 

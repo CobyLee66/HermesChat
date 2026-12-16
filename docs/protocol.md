@@ -52,6 +52,7 @@
 
 - 附件：连接后调用只读 `runtime.describe`，同时协商 canonical 显式附件模式。`image.attach_bytes` 返回的 `{path,mime}` 由连接级适配层保存；`image.detach` 只改本地清单；下一次 `prompt.submit` 显式携带剩余图片并消费清单，避免旧隐式暂存队列把已删除图片再次发出。`file.attach` 仍使用同名 owner RPC 与 `@file:` 引用。
 - **revision / generation 是连接级状态**：来自 create/resume snapshot、`session.info` / `session.updated` / turn 事件及 mutation receipt；后续控制调用必须携带，不能只改方法名。
+- canonical 对会话缺失使用 `4001 not_found`，旧 standalone 的既有恢复逻辑使用 4007。`RpcClient` 仅对明确的 `not_found` / `session not found` 消息归一为 4007，其它 4001（尤其 `invalid_params`）保持原样，避免把参数错误误当会话失效进入自愈。
 - **multiplex foreign 派生边界**：旧 `session.create {parent_session_id,messages}` 的种子派生在 canonical create 契约中不存在。canonical `session.mutate branch` 会继承源会话 frozen policy，不能满足 App「复制到目标 profile 人格」的 D013 语义；跨库 export/import 也不是同一语义。该特殊路径仍需独立方案，不能用丢弃种子或继承源人格的分支冒充兼容。普通 own 会话的新建/恢复不受此边界影响。
 
 ### 实测确认记录（2026-09-01，harness 对本机 live dashboard）
