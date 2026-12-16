@@ -39,7 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the list is non-empty.
 - Newly created sessions now appear immediately in the current profile's list,
   so they can be reopened even when canonical gateways emit no
-  `sessions.changed` event.
+  `sessions.changed` event. Session lists also force an authoritative refresh
+  on mount and whenever Android navigation returns to the list, covering
+  sessions created by another client.
 - Desktop direct connections to a loopback Hermes v1.0.x gateway now fall back
   to the persisted local `webapp/session-token` when the home page has no
   embedded token. Remote direct connections still require a manual token.

@@ -52,7 +52,7 @@
 | `prompt.submit` | 补 `submission_id`；有图片时显式放在 `attachments:[{path,mime}]`，无附件必须省略该字段（`attachments:[]` 会被 `admit_attachments` 判为 `invalid_params`） |
 
 - 附件：连接后调用只读 `runtime.describe`，同时协商 canonical 显式附件模式。`image.attach_bytes` 返回的 `{path,mime}` 由连接级适配层保存；`image.detach` 只改本地清单；下一次 `prompt.submit` 显式携带剩余图片并消费清单，避免旧隐式暂存队列把已删除图片再次发出。`file.attach` 仍使用同名 owner RPC 与 `@file:` 引用。canonical 的 attachments 不是「可空数组」契约：只有非空清单才可携带，普通文本发送与全部图片消费后的下一条均省略 key。
-- **新建会话的列表同步**：canonical 没有 `sessions.changed` 广播。`sessions.create` 成功后必须立即把返回的持久会话 id 插入当前 profile 的本地列表并去重，同时置 stale 供下次权威刷新；不能只等事件，否则新会话在创建/发送后仍可能无法从列表重进。
+- **新建会话的列表同步**：canonical 没有 `sessions.changed` 广播。`sessions.create` 成功后必须立即把返回的持久会话 id 插入当前 profile 的本地列表并去重，同时置 stale 供下次权威刷新；不能只等事件，否则新会话在创建/发送后仍可能无法从列表重进。其他端创建的会话还要靠进入列表时刷新：`SessionListPanel` 挂载强制 `refresh(profile,true)`，Android `SessionListScreen` 每次 `useFocusEffect` 重新聚焦也强制刷新，避免导航栈保留旧缓存而 `stale=false` 直接短路。
 - **revision / generation 是连接级状态**：来自 create/resume snapshot、`session.info` / `session.updated` / turn 事件及 mutation receipt；后续控制调用必须携带，不能只改方法名。
 - **围栏冲突恢复**：`session.mutate` 的 `revision_conflict` / `stale_generation` 会在 `error.data` 回传最新 `revision` / `execution_generation`，`RpcClient` 必须保留该 data。模型与思考等级属于幂等值设置：换新 request id 按新围栏重试一次即可，连续拒绝不得循环；rename/delete 等 CAS 写不自动重试。若期间已有更新 mutation，旧请求不得重试，迟到错误与回执也不得让围栏倒退（官方 Desktop `canonical-protocol.ts` 同口径）。
 - canonical 对会话缺失使用 `4001 not_found`，旧 standalone 的既有恢复逻辑使用 4007。`RpcClient` 仅对明确的 `not_found` / `session not found` 消息归一为 4007，其它 4001（尤其 `invalid_params`）保持原样，避免把参数错误误当会话失效进入自愈。

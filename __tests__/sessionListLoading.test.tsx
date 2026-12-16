@@ -39,5 +39,6 @@ describe('会话列表加载指示器', () => {
     expect(list.props.refreshing).toBe(true);
     expect(list.props.ListEmptyComponent).toBeUndefined();
     expect(tree!.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(useSessionsStore.getState().refresh).toHaveBeenCalledWith('main', true);
   });
 });

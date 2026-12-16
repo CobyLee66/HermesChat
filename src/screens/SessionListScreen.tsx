@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect} from 'react';
 import {StyleSheet, Text, TouchableOpacity, View} from 'react-native';
-import {useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
+import {useFocusEffect, useNavigation, useRoute, type RouteProp} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import {useT} from '../i18n';
 import {SessionListPanel, useProfileNickname} from '../panels/SessionListPanel';
 import {createSessionFlow, type OpenedSession} from '../panels/sessionFlows';
 import {useConnectionStore} from '../store/connection';
+import {useSessionsStore} from '../store/sessions';
 import {alertError} from '../utils/alert';
 import type {RootStackParamList} from '../navigation/types';
 
@@ -24,6 +25,15 @@ export function SessionListScreen() {
   const insets = useSafeAreaInsets();
   const nicknameText = useProfileNickname(profile);
   const connState = useConnectionStore(s => s.state);
+  const refresh = useSessionsStore(s => s.refresh);
+
+  // 返回聊天前的列表页仍留在导航栈中，挂载 effect 不会重跑。
+  // canonical 没有 sessions.changed，其他端的新会话必须在重新聚焦时强拉。
+  useFocusEffect(
+    useCallback(() => {
+      refresh(profile, true).catch(() => undefined);
+    }, [profile, refresh]),
+  );
 
   const onNewSession = useCallback(async () => {
     try {

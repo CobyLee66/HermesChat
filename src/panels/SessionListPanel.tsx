@@ -172,11 +172,12 @@ export function SessionListPanel({
   // 菜单锚点：工具栏在容器内的底边 y（onLayout 实测，免疫字体缩放导致的行高变化）
   const [menuTop, setMenuTop] = useState(0);
 
-  // 面板挂载/切换 profile 时刷新（原屏幕 effect 行为保持）；顺手收起下拉与搜索
+  // 面板挂载/切换 profile 时强制刷新：canonical 没有变更广播，
+  // 不能让旧缓存挡住重进后的权威列表；顺手收起下拉与搜索
   React.useEffect(() => {
     setMenuOpen(null);
     setSearchOpen(false);
-    refresh(profile);
+    refresh(profile, true);
   }, [refresh, profile, refreshTrigger]);
 
   // 断线恢复后自动重拉：connectInternal 成功时已 markStale，非 force refresh
