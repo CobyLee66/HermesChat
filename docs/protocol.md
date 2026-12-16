@@ -28,6 +28,32 @@
   - **空会话落库时机**：`session.create` 只建内存会话，**首次 `prompt.submit` 才写 sessions 行**（methods_prompt.py `_ensure_session_db_row`）——新建后未发过消息就被回收的会话：`session.resume` 必 4007、`session.list` 永远不可见（「新会话等待后发送报 session not found 且无法重进」的根因，客户端唯一出路是发送时重建会话）。
 - 自定义错误码（非标准 JSON-RPC）：4006=缺参数、4007=session not found、4009=session busy、4023=不能删活动会话、4090=活动会话数超限、4130=resume 的 transcript 过大 等。
 
+### Hermes v1.0.x canonical session authority（2026-12-16 源码核对）
+
+- `gateway.ready.payload.session_authority === true` 表示当前 WS 已接入 canonical session authority。它与旧 standalone serve 共享方法名，但 params/result 是两套封闭契约；`session.create` 传旧版 `cols` 会直接 `4001 invalid_params`。
+- App 在 `src/rpc/client.ts` 按该 ready 标记启用 `src/rpc/canonicalProtocol.ts`，业务 store/面板继续使用旧形状；无该标记时请求原样发送，保留旧服务端兼容。canonical 的 `params.profile` 用于 sibling owner 路由，服务端在校验前移除；适配层会记住 resume/create 学到的 profile。
+- 主要转换（均只改 App 侧）：
+
+| App 业务调用 | canonical wire / 处理 |
+|---|---|
+| `session.create` | 去掉 `cols`，补 `request_id` 与 `source:'gui'`；普通新会话返回同一 snapshot 适配形状 |
+| `session.resume` | 增加 `display_projection:true`，以 `display_messages` 替代原始 `messages`；`prompts` 拆成旧 `pending_approval/pending_clarify`，`prompt_id` 补别名为 `request_id` |
+| `session.history` | `session.transcript {limit:500,order:'latest',inline_images:true}`，取显示行并滤掉 compaction 行 |
+| `session.usage` | `session.stats`，字段映射回 `input/output/total/calls/context_*`（`last_prompt_tokens/context_length` 是上下文占用来源） |
+| `session.interrupt` | 增加 resume/事件学习到的 `execution_generation` |
+| `approval.respond` / `clarify.respond` | `request_id → prompt_id`，补 `session_id + execution_generation`；canonical 的 clarify 每卡一个问题，旧 `question_id` 不再发送 |
+| `session.title`（读） | `session.info`，取 `title` |
+| `session.title`（写） | `session.mutate {operation:'rename',payload:{title},expected_revision}` |
+| `session.delete` | 必要时先 resume 补齐围栏，再 `session.mutate {operation:'delete',expected_revision,expected_generation}` |
+| `session.close` | `session.detach {session_id,subscription_id}` |
+| `config.set model` | `session.mutate {operation:'model',payload:{model,provider?},expected_revision,expected_generation}` |
+| 会话级 `config.set reasoning` | `session.mutate {operation:'reasoning',payload:{effort}}`；global 仍走 `config.set` |
+| `prompt.submit` | 补 `submission_id`；图片显式放在 `attachments:[{path,mime}]` |
+
+- 附件：连接后调用只读 `runtime.describe`，同时协商 canonical 显式附件模式。`image.attach_bytes` 返回的 `{path,mime}` 由连接级适配层保存；`image.detach` 只改本地清单；下一次 `prompt.submit` 显式携带剩余图片并消费清单，避免旧隐式暂存队列把已删除图片再次发出。`file.attach` 仍使用同名 owner RPC 与 `@file:` 引用。
+- **revision / generation 是连接级状态**：来自 create/resume snapshot、`session.info` / `session.updated` / turn 事件及 mutation receipt；后续控制调用必须携带，不能只改方法名。
+- **multiplex foreign 派生边界**：旧 `session.create {parent_session_id,messages}` 的种子派生在 canonical create 契约中不存在。canonical `session.mutate branch` 会继承源会话 frozen policy，不能满足 App「复制到目标 profile 人格」的 D013 语义；跨库 export/import 也不是同一语义。该特殊路径仍需独立方案，不能用丢弃种子或继承源人格的分支冒充兼容。普通 own 会话的新建/恢复不受此边界影响。
+
 ### 实测确认记录（2026-09-01，harness 对本机 live dashboard）
 - 全流程已跑通：token 提取 → WS → gateway.ready → profiles.list → session.list{profile:"main"} → session.create → prompt.submit → 事件流 → message.complete → session.close（`{"closed":true}`）。
 - `session.title` 事件在首轮后推送（服务端自动命名）。
@@ -61,7 +87,7 @@
   - `session.title` **事件**（首轮自动命名时推送，`agent._on_session_title` 钩子）payload `{session_id, title}`——注意 payload 里的 `session_id` 是**持久化 id**（`session_key`），事件帧外层的 `session_id` 才是 live sid（客户端按外层 key 归位，用 payload 的 id 回填列表行）。
   - `session.info` 事件的 payload 也带 `title`（`_session_info` 里 `_session_live_title`）——改名 RPC/压缩/切模型等广播时同样可作标题回填来源。
 - `session.status`（返回 `{output}` 纯文本状态块）。
-- ⚠️ **`session.info` 不是 RPC 方法**（tui_gateway 里无对应 `@method`），只是事件 + create/resume 结果里的 `info` 字段。会话信息弹层用缓存的 info 即可，不要 RPC 调用它。
+- ⚠️ **旧 standalone serve 的 `session.info` 不是 RPC 方法**，只是事件 + create/resume 结果里的 `info` 字段；canonical authority 则提供只读 `session.info`（App 用于 canonical 标题读回）。会话信息弹层仍优先使用缓存的 info，旧服务端不要调用该 RPC。
 - 会话"重开"：无专门 reset RPC。**已查源码确认方案 A 不可行**：`/reset` 是 `/new` 的别名（`hermes_cli/commands.py`，`gateway_only=True`），`slash.exec` 会把它路由到 slash worker 子进程里一个全新的 HermesCLI 实例执行，对 gateway 里的目标会话**没有影响**。→ 用方案 B：`session.create` 新会话（App 已按此实现，见 ChatScreen 注释）。
 - `slash.exec` params `{session_id, command}`（**已从源码确认**，methods_tools.py:1108；command **去掉前导 `/`**）→ `{output, warning?}`；命中 `_PENDING_INPUT_COMMANDS`（retry/queue/steer/goal/loop/undo/compress…）与 skill bundle 时服务端内部转 `command.dispatch`。**prompt.submit 不拦截斜杠文本**（methods_prompt.py 无任何 slash 逻辑）——客户端发送 `/` 开头文本前必须自行分流，否则命令被当普通消息直达模型。App 执行流水线在 `src/rpc/slash.ts`（移植 dashboard 官方预留给第三方客户端的 `web/src/lib/slashExec.ts` 契约）：先 `slash.exec`，失败（拒绝/未知/skill 命令 err 4018）回退 `command.dispatch`，其中 `type:"skill"|"send"` 取 `message` 再转 `prompt.submit`、`type:"alias"` 用 `target` 递归、`exec/plugin` 直接展示 `output`。
 - `complete.slash` params `{text}`（**光标前全文，须以 `/` 开头**；只读 RPC，2026-09-06 已实测）→ `{items: [{text, display, meta, kind: "command"|"skill"}], replace_from: number}`。匹配/排序/截断全在服务端（`tui_gateway/methods_complete.py`，dashboard 三端同源）：名称阶段（无空格）`replace_from=1`，registry 项 `text` 不带 `/` 而 TUI extras（/density 等）带 `/`，拼接时前一位已是 `/` 须去项首斜杠防 `//`；参数阶段（含空格）`replace_from=text.rfind(" ")+1`，返回子命令/参数项（实测 `/cron ad`→`add`、`/reasoning `→none/minimal/…，`/details` 多级带说明），命令项 `meta` 自带 `(usage: /model [model] ...)` 参数说明。⚠️ `/model` 是交互式选择非文本参数：TUI 特判不进补全、提交开两步模型选择器（App 同款：输入 `/model…` 不弹补全，裸 `/model` 回车开 ModelPicker，带参数走执行流水线）。
@@ -90,7 +116,7 @@
     - clarify 的 tool.start/tool.complete **恒发**（`_tool_lifecycle_required_for_ui` 把 clarify/setup_mcp 列为「交互 UI 非可选装饰」，tool_progress off 也不抑制）。
     - `tool.complete.result` 是**答案回显**：单问=答案纯文本；批量=JSON `{"answers": {qid: answer}, "timed_out"?}`（`_block` 批量读出；超时时 locked 答案保留、`timed_out:true`）——客户端可据此收敛卡片（其他端作答场景，App 实现：`applyClarifyEcho`）。
     - 「整体提交」与协议零冲突：respond 本就逐题，客户端一次提交 = 按题目顺序连发 N 次（App D052 交互：草稿 + 卡片底部单按钮整体提交）。
-    - **历史投影不含答案**：clarify 问答不作为独立历史消息，但 clarify **工具行**会进 `session.history`/resume 投影——`{role:"tool", name:"clarify", context, args}`，args 带问题（单问 `{question, choices, multi_select?}`；批量 `{questions:[{question, choices?, multi_select?}]}`，**无 qid**——qid 是运行期 wire id）；`_history_to_messages` 对 tool 行**只投影 args 不投影 result**，用户答案历史不可得。App 据此把历史 clarify 工具行合成只读已答卡（`hydrate`），位置=行位置。
+    - **历史 clarify 卡只读口径**：clarify 问答不作为独立历史消息，但 clarify **工具行**会进 `session.history`/resume 投影——`{role:"tool", name:"clarify", context, args}`，args 带问题（单问 `{question, choices, multi_select?}`；批量 `{questions:[{question, choices?, multi_select?}]}`，**无 qid**——qid 是运行期 wire id）。v1.0.x 可能额外给 `content` 答案回显，但批量问题与 answers 的 qid 对应关系仍不完整；App 继续把历史 clarify 工具行合成只读已答卡（`hydrate`），位置=行位置，不把其它工具的 content 展示规则误套到批量答案上。
 
 ### 附件（M3 已实现，全部从源码确认）
 - `image.attach_bytes {session_id, content_base64, filename?, ext?}`（methods_prompt.py:823）→ `{attached, path, count, remainder:"", text, bytes, name, width?, height?, token_estimate?}`。远程客户端 base64 上传；`content_base64` 接受裸 base64 或 `data:image/...;base64,` 前缀（可含空白），解码后 ≤25MB（`_ATTACH_BYTES_MAX_BYTES`）。**扩展名优先采信 filename 后缀**，其次 magic bytes（PNG/JPEG/GIF/WebP/BMP）——所以客户端重编码成 JPEG 后必须把文件名改成 .jpg。写入 `<profile_home>/images/upload_<ts>_<n>.<ext>` 并进 session 的 `attached_images` 队列，**随下一条 `prompt.submit` 进上下文**；空文本 prompt 也合法（服务端补 "What do you see in this image?"）。错误码：4001 session not found、4015 缺参数、4016 不支持的扩展名、4017 非 base64/空、4018 超 25MB。
@@ -123,7 +149,7 @@
 ## 4. 消息数据结构
 
 - 存储为 OpenAI chat 格式：`{"role":"user|assistant|tool|system","content":<str|parts>,"tool_calls":[...],"timestamp","_row_id","display_kind","reasoning"?...}`。
-- 客户端投影：`{role, text, timestamp?, row_id?, display_kind?, display_metadata?, reasoning?}`；工具行 `{role:"tool", name, context(80字预览), args?}`。
+- 客户端投影：`{role, text, timestamp?, row_id?, display_kind?, display_metadata?, reasoning?}`；工具行 `{role:"tool", name, context(80字预览), args?, tool_call_id?}`。v1.0.x 对 `write_file/patch/skill_manage/clarify` 额外返回原始 `content`（结果），App 用它恢复结果文本与 patch 原始 diff；其它工具结果仍不在紧凑历史投影中。canonical resume 必须先请求 `display_projection`，否则拿到的是原始 `content/tool_calls` 模型消息而非上述显示行。
 - **`display_kind` 标记行（2026-10-06 查实，App 已对齐官方 desktop 渲染）**：内部事件（异步委派完成、后台进程通知、resume 唤醒、模型/人格切换、自动续跑）以 `role:"user"` 行注入历史并打 `display_kind`，投影原样转发。取值：
   - `async_delegation_complete`：`[ASYNC DELEGATION BATCH COMPLETE — deleg_*]` 开头的委派批完成通知（tui_gateway `session_notifications.py _notif_dispatch_event` 提交时打标），附 `display_metadata {task_count, completed_count, failed_count, duration_seconds?}`（旧服务端可能把 metadata 投成 JSON 字符串，客户端宽容解析）；正文含全部子任务汇总。
   - `process_complete`：**后台进程批量完成（≥2 条）**通知（2026-10-25 查实），正文 = `ProcessNotificationBatch.render()` 的批量头 `[IMPORTANT: {n} background processes completed. …` + 各条 `format_process_notification` 通知；`tui_gateway/session_notifications.py _notif_dispatch_completions` 提交时带该 kind 与 `display_metadata {display_text}`（服务端紧凑标题，如 "2 Background Processes Finished"）。⚠ **同一条投递链上「批量带声明、单条不带」**——TUI 通知链的单条完成（`_notif_dispatch_event`）不传 display_kind；其他表面积（`tools/bot_mode_dm.py _persist_reply_when_done`）会给单条完成打该 kind，客户端两种都按正文形状取标签。

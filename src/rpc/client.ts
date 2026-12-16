@@ -4,6 +4,7 @@
  * 环境无关（RN 与 Node 22+ 均有全局 WebSocket）。
  */
 
+import {CanonicalSessionProtocol} from './canonicalProtocol';
 import type {
   GatewayEventFrame,
   JsonRpcRequest,
@@ -43,6 +44,7 @@ export class RpcClient {
   private requestTimeoutMs: number;
   private onCloseCb?: (reason: string) => void;
   private closedByUs = false;
+  private canonical: CanonicalSessionProtocol | null = null;
   /** connect() 完成后置 true；gateway.ready 到达后置 readySeen */
   readySeen = false;
 
@@ -59,6 +61,7 @@ export class RpcClient {
   connect(wsUrl: string): Promise<void> {
     this.closedByUs = false;
     this.readySeen = false;
+    this.canonical = null;
     return new Promise((resolve, reject) => {
       let settled = false;
       const ws = new WebSocket(wsUrl);
@@ -112,13 +115,24 @@ export class RpcClient {
         }
         if ('method' in frame && frame.method === 'event') {
           const evt = frame.params;
+          if (evt.type === 'gateway.ready') {
+            const ready = evt.payload as {session_authority?: unknown} | undefined;
+            this.canonical = ready?.session_authority === true
+              ? new CanonicalSessionProtocol()
+              : null;
+          }
           if (evt.type === 'gateway.ready' && !settled) {
             settled = true;
             clearTimeout(readyTimer);
             this.readySeen = true;
             resolve();
           }
-          this.dispatch(evt);
+          this.dispatch(this.canonical ? this.canonical.normalizeEvent(evt) : evt);
+          if (evt.type === 'gateway.ready' && this.canonical) {
+            // 只读能力协商同时声明显式附件模式；图片由 canonical 适配层
+            // 在 prompt.submit.attachments 中逐项给出，不再依赖隐式暂存队列。
+            this.request('runtime.describe').catch(() => undefined);
+          }
           return;
         }
         // 响应帧
@@ -173,6 +187,18 @@ export class RpcClient {
   }
 
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
+    if (this.canonical) {
+      return this.canonical.call(method, params, (m, p) =>
+        this.request(m, p),
+      ) as Promise<T>;
+    }
+    return this.request<T>(method, params);
+  }
+
+  private request<T = unknown>(
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<T> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('not connected'));

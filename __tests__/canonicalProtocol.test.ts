@@ -1,0 +1,608 @@
+import {
+  CanonicalSessionProtocol,
+  usageFromCanonicalStats,
+  type RpcCaller,
+} from '../src/rpc/canonicalProtocol';
+import {RpcClient} from '../src/rpc/client';
+import {setRpc} from '../src/rpc/runtime';
+import {createSessionFlow, openSessionFlow} from '../src/panels/sessionFlows';
+import {_resetChatAggregators, useChatStore} from '../src/store/chat';
+import {useConnectionStore} from '../src/store/connection';
+import {useSessionsStore} from '../src/store/sessions';
+import type {
+  GatewayEventFrame,
+  SessionListRow,
+  SessionResumeResult,
+} from '../src/rpc/types';
+
+interface Call {
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+function snapshot(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    session_id: 'stored1',
+    stored_session_id: 'stored1',
+    message_count: 2,
+    messages: [
+      {role: 'assistant', content: '模型原始消息', tool_calls: []},
+      {role: 'tool', content: '原始工具结果', tool_call_id: 'call1'},
+    ],
+    display_messages: [
+      {role: 'user', text: '查看文件'},
+      {
+        role: 'tool',
+        name: 'exec',
+        context: 'ls -la',
+        args: {command: 'ls -la'},
+        content: 'ok',
+        row_id: 9,
+      },
+    ],
+    info: {model: 'model-x'},
+    running: false,
+    revision: 3,
+    execution_generation: 7,
+    subscription_id: 'subscription1',
+    prompts: [],
+    ...extra,
+  };
+}
+
+function mockNext(
+  handler: (call: Call) => unknown,
+): {next: RpcCaller; calls: Call[]} {
+  const calls: Call[] = [];
+  const next: RpcCaller = async <T = unknown>(
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<T> => {
+    const call = {method, params};
+    calls.push(call);
+    return handler(call) as T;
+  };
+  return {next, calls};
+}
+
+describe('CanonicalSessionProtocol 会话与历史投影', () => {
+  it('新建会话移除 cols，带幂等 id 与 gui source', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => snapshot({display_messages: []}));
+    await protocol.call('session.create', {profile: 'main', cols: 100, title: ''}, next);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({
+      method: 'session.create',
+      params: {
+        profile: 'main',
+        title: '',
+        request_id: expect.any(String),
+        source: 'gui',
+      },
+    });
+    expect(calls[0].params).not.toHaveProperty('cols');
+  });
+
+  it('resume 请求 display_projection，工具名称/参数来自 display_messages', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => snapshot());
+    const result = await protocol.call<SessionResumeResult>(
+      'session.resume',
+      {session_id: 'stored1', profile: 'main', cols: 100},
+      next,
+    );
+
+    expect(calls[0]).toEqual({
+      method: 'session.resume',
+      params: {
+        session_id: 'stored1',
+        profile: 'main',
+        cols: 100,
+        display_projection: true,
+      },
+    });
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages?.[1]).toMatchObject({
+      role: 'tool',
+      name: 'exec',
+      context: 'ls -la',
+      args: {command: 'ls -la'},
+    });
+    expect(result.messages?.[1]).not.toHaveProperty('tool_call_id');
+    expect(result.info).toMatchObject({
+      model: 'model-x',
+      revision: 3,
+      execution_generation: 7,
+    });
+  });
+
+  it('历史重拉改走 session.transcript，并滤掉 compaction 行', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => ({
+      rows: [
+        {row_kind: 'message', role: 'tool', name: 'exec', context: 'pwd'},
+        {row_kind: 'compaction', role: 'system', text: '摘要'},
+      ],
+    }));
+    const result = await protocol.call<{messages: unknown[]}>(
+      'session.history',
+      {session_id: 'stored1'},
+      next,
+    );
+    expect(calls[0]).toEqual({
+      method: 'session.transcript',
+      params: {
+        session_id: 'stored1',
+        limit: 500,
+        order: 'latest',
+        inline_images: true,
+      },
+    });
+    expect(result.messages).toEqual([
+      {row_kind: 'message', role: 'tool', name: 'exec', context: 'pwd'},
+    ]);
+  });
+});
+
+describe('CanonicalSessionProtocol 挂起交互与控制', () => {
+  it('resume prompts 恢复旧卡片形状，中断/审批/澄清带 generation 与 prompt_id', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot({
+          prompts: [
+            {
+              kind: 'approval',
+              prompt_id: 'approval1',
+              execution_generation: 7,
+              command: 'ls',
+              choices: ['once', 'deny'],
+            },
+            {
+              kind: 'clarify',
+              prompt_id: 'clarify1',
+              execution_generation: 7,
+              question: '继续吗？',
+              choices: ['是', '否'],
+            },
+          ],
+        });
+      }
+      return {ok: true};
+    });
+    const resumed = await protocol.call<SessionResumeResult>(
+      'session.resume',
+      {session_id: 'stored1', profile: 'main'},
+      next,
+    );
+    expect(resumed.pending_approval).toEqual([
+      expect.objectContaining({request_id: 'approval1', prompt_id: 'approval1'}),
+    ]);
+    expect(resumed.pending_clarify).toEqual([
+      expect.objectContaining({request_id: 'clarify1', prompt_id: 'clarify1'}),
+    ]);
+
+    await protocol.call('session.interrupt', {session_id: 'stored1'}, next);
+    await protocol.call(
+      'approval.respond',
+      {session_id: 'stored1', request_id: 'approval1', choice: 'once'},
+      next,
+    );
+    await protocol.call(
+      'clarify.respond',
+      {request_id: 'clarify1', question_id: 'q0', answer: '是'},
+      next,
+    );
+
+    expect(calls.slice(1).map(call => call.params)).toEqual([
+      {session_id: 'stored1', execution_generation: 7, profile: 'main'},
+      {
+        session_id: 'stored1',
+        choice: 'once',
+        execution_generation: 7,
+        prompt_id: 'approval1',
+        profile: 'main',
+      },
+      {
+        session_id: 'stored1',
+        answer: '是',
+        execution_generation: 7,
+        prompt_id: 'clarify1',
+        profile: 'main',
+      },
+    ]);
+  });
+
+  it('live prompt_id 事件归一化为 request_id，settled 后拒绝迟到应答', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call =>
+      call.method === 'session.resume' ? snapshot() : {ok: true},
+    );
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    const event: GatewayEventFrame['params'] = {
+      type: 'approval.request',
+      session_id: 'stored1',
+      payload: {
+        prompt_id: 'approval-live',
+        execution_generation: 8,
+        command: 'pwd',
+        choices: ['once', 'deny'],
+      },
+    };
+    const normalized = protocol.normalizeEvent(event);
+    expect(normalized.payload).toMatchObject({
+      prompt_id: 'approval-live',
+      request_id: 'approval-live',
+    });
+
+    await protocol.call(
+      'approval.respond',
+      {session_id: 'stored1', request_id: 'approval-live', choice: 'once'},
+      next,
+    );
+    expect(calls.at(-1)?.params).toEqual({
+      session_id: 'stored1',
+      choice: 'once',
+      execution_generation: 8,
+      prompt_id: 'approval-live',
+      profile: 'main',
+    });
+
+    protocol.normalizeEvent({
+      type: 'approval.settled',
+      session_id: 'stored1',
+      payload: {prompt_id: 'approval-live'},
+    });
+    await expect(
+      protocol.call(
+        'approval.respond',
+        {session_id: 'stored1', request_id: 'approval-live', choice: 'deny'},
+        next,
+      ),
+    ).rejects.toThrow('Prompt is stale');
+  });
+});
+
+describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () => {
+  it('session.stats 转成旧 usage 字段', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => ({
+      model: 'model-y',
+      input_tokens: 100,
+      output_tokens: 40,
+      prompt_tokens: 160,
+      completion_tokens: 40,
+      total_tokens: 140,
+      reasoning_tokens: 5,
+      api_calls: 2,
+      last_prompt_tokens: 90,
+      context_length: 200,
+      context_source: 'provider_usage',
+      compression_count: 1,
+      active_subagents: 3,
+    }));
+    const usage = await protocol.call<ReturnType<typeof usageFromCanonicalStats>>(
+      'session.usage',
+      {session_id: 'stored1'},
+      next,
+    );
+    expect(calls[0].method).toBe('session.stats');
+    expect(usage).toMatchObject({
+      model: 'model-y',
+      input: 100,
+      output: 40,
+      total: 140,
+      calls: 2,
+      context_used: 90,
+      context_max: 200,
+      context_percent: 45,
+      compressions: 1,
+      active_subagents: 3,
+    });
+  });
+
+  it('只读标题走 session.info；改名走 revision 围栏并采用新 revision', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    let revision = 3;
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'session.info') {
+        return {title: '权威标题'};
+      }
+      if (call.method === 'session.mutate') {
+        revision += 1;
+        return {session_id: 'stored1', revision, title: '新标题'};
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    const read = await protocol.call<{title?: string; session_key?: string}>(
+      'session.title',
+      {session_id: 'stored1'},
+      next,
+    );
+    expect(read).toEqual({title: '权威标题', session_key: 'stored1'});
+
+    await protocol.call('session.title', {session_id: 'stored1', title: '新标题'}, next);
+    await protocol.call('session.title', {session_id: 'stored1', title: '再改名'}, next);
+    const mutations = calls.filter(call => call.method === 'session.mutate');
+    expect(mutations[0].params).toMatchObject({
+      session_id: 'stored1',
+      expected_revision: 3,
+      operation: 'rename',
+      payload: {title: '新标题'},
+    });
+    expect(mutations[0].params).not.toHaveProperty('expected_generation');
+    expect(mutations[1].params).toMatchObject({expected_revision: 4});
+  });
+
+  it('未打开会话删除时先补 revision/generation，再发 delete mutation', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot({revision: 12, execution_generation: 4});
+      }
+      if (call.method === 'session.mutate') {
+        return {session_id: 'stored1', operation: 'delete', revision: 13};
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.delete', {session_id: 'stored1', profile: 'main'}, next);
+
+    expect(calls[0]).toEqual({
+      method: 'session.resume',
+      params: {
+        session_id: 'stored1',
+        profile: 'main',
+        omit_messages: true,
+        display_projection: true,
+      },
+    });
+    expect(calls[1].params).toMatchObject({
+      session_id: 'stored1',
+      expected_revision: 12,
+      expected_generation: 4,
+      operation: 'delete',
+      payload: {},
+    });
+  });
+
+  it('切模型与会话级 reasoning 走 mutation，并推进 generation', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'session.mutate') {
+        return {
+          session_id: 'stored1',
+          revision: 4,
+          execution_generation: 8,
+          status: 'complete',
+          effort: call.params?.payload && (call.params.payload as {effort?: string}).effort,
+        };
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    await protocol.call(
+      'config.set',
+      {key: 'model', value: 'model-z --provider custom:test', session_id: 'stored1'},
+      next,
+    );
+    await protocol.call(
+      'config.set',
+      {key: 'reasoning', value: 'high', session_id: 'stored1'},
+      next,
+    );
+    const mutations = calls.filter(call => call.method === 'session.mutate');
+    expect(mutations[0].params).toMatchObject({
+      expected_revision: 3,
+      expected_generation: 7,
+      operation: 'model',
+      payload: {model: 'model-z', provider: 'custom:test'},
+    });
+    expect(mutations[1].params).toMatchObject({
+      expected_revision: 4,
+      expected_generation: 8,
+      operation: 'reasoning',
+      payload: {effort: 'high'},
+    });
+  });
+
+  it('prompt.submit 自动带 submission_id', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => ({status: 'queued'}));
+    await protocol.call('prompt.submit', {session_id: 'stored1', text: 'hello'}, next);
+    expect(calls[0].params).toEqual({
+      session_id: 'stored1',
+      text: 'hello',
+      submission_id: expect.any(String),
+      attachments: [],
+    });
+  });
+
+  it('显式附件模式：detach 只改本地清单，submit 携带剩余图片并消费', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'image.attach_bytes') {
+        const filename = String(call.params?.filename);
+        return {path: `/images/${filename}`, mime: 'image/png'};
+      }
+      return {status: 'queued'};
+    });
+    await protocol.call(
+      'image.attach_bytes',
+      {session_id: 'stored1', content_base64: 'YQ==', filename: 'a.png'},
+      next,
+    );
+    await protocol.call(
+      'image.attach_bytes',
+      {session_id: 'stored1', content_base64: 'Yg==', filename: 'b.png'},
+      next,
+    );
+    const detached = await protocol.call<{count: number}>(
+      'image.detach',
+      {session_id: 'stored1', path: '/images/a.png'},
+      next,
+    );
+    expect(detached.count).toBe(1);
+    expect(calls.some(call => call.method === 'image.detach')).toBe(false);
+
+    await protocol.call('prompt.submit', {session_id: 'stored1', text: '看图'}, next);
+    expect(calls.at(-1)?.params).toMatchObject({
+      attachments: [{path: '/images/b.png', mime: 'image/png'}],
+    });
+    await protocol.call('prompt.submit', {session_id: 'stored1', text: '下一条'}, next);
+    expect(calls.at(-1)?.params).toMatchObject({attachments: []});
+  });
+});
+
+class FakeWebSocket {
+  static OPEN = 1;
+  static instances: FakeWebSocket[] = [];
+  static responses: Array<(request: Call & {id: number}) => unknown> = [];
+
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onclose: ((event: {code: number; reason: string}) => void) | null = null;
+  onmessage: ((event: {data: string}) => void) | null = null;
+  sent: Array<Call & {id: number}> = [];
+
+  constructor(_url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+
+  emit(frame: unknown): void {
+    this.onmessage?.({data: JSON.stringify(frame)});
+  }
+
+  ready(sessionAuthority: boolean): void {
+    this.readyState = FakeWebSocket.OPEN;
+    this.onopen?.();
+    this.emit({
+      jsonrpc: '2.0',
+      method: 'event',
+      params: {
+        type: 'gateway.ready',
+        payload: {session_authority: sessionAuthority},
+      },
+    });
+  }
+
+  send(raw: string): void {
+    const request = JSON.parse(raw) as Call & {id: number};
+    this.sent.push(request);
+    const handler = FakeWebSocket.responses.shift();
+    const result = handler ? handler(request) : snapshot({display_messages: []});
+    queueMicrotask(() => {
+      this.emit({jsonrpc: '2.0', id: request.id, result});
+    });
+  }
+
+  close(): void {
+    this.readyState = 3;
+  }
+}
+
+describe('RpcClient canonical 握手集成', () => {
+  const originalWebSocket = global.WebSocket;
+
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    FakeWebSocket.responses = [];
+    Object.assign(global, {WebSocket: FakeWebSocket});
+  });
+
+  afterEach(() => {
+    Object.assign(global, {WebSocket: originalWebSocket});
+    setRpc(null);
+    _resetChatAggregators();
+    useChatStore.setState({bySession: {}});
+    useSessionsStore.setState({byProfile: {}, stale: false, nsMap: null});
+    useConnectionStore.setState({state: 'disconnected'});
+  });
+
+  it('session_authority=true 时，真实 call 路径自动转换新建参数', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    ws.ready(true);
+    await pending;
+    await client.call('session.create', {profile: 'main', cols: 100, title: ''});
+
+    expect(ws.sent[0].method).toBe('runtime.describe');
+    const create = ws.sent.find(request => request.method === 'session.create');
+    expect(create?.params).toMatchObject({
+      profile: 'main',
+      title: '',
+      source: 'gui',
+      request_id: expect.any(String),
+    });
+    expect(create?.params).not.toHaveProperty('cols');
+    client.disconnect();
+  });
+
+  it('新建与打开历史会话的完整 flow 使用显示投影恢复工具卡', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    FakeWebSocket.responses.push(
+      () => ({capabilities: [], session_create: {sources: ['gui'], parameters: []}}),
+      () => snapshot({session_id: 'new-session', stored_session_id: 'new-session', display_messages: []}),
+      () => snapshot(),
+      () => ({model: 'model-x', input_tokens: 0, output_tokens: 0, total_tokens: 0}),
+    );
+    ws.ready(true);
+    await pending;
+    setRpc(client);
+    useConnectionStore.setState({state: 'ready'});
+    _resetChatAggregators();
+    useChatStore.setState({bySession: {}});
+    useSessionsStore.setState({byProfile: {}, stale: false, nsMap: null});
+
+    const created = await createSessionFlow('main');
+    expect(created.sessionId).toBe('new-session');
+    expect(useChatStore.getState().bySession['new-session']?.pendingFirstSubmit).toBe(true);
+
+    const row: SessionListRow = {
+      id: 'stored1',
+      title: '历史会话',
+      preview: '',
+      started_at: 0,
+      message_count: 2,
+      source: 'tui',
+    };
+    await openSessionFlow('main', row);
+    const items = useChatStore.getState().bySession.stored1?.items ?? [];
+    const tools = items.flatMap(item =>
+      item.kind === 'assistant'
+        ? item.blocks.filter(block => block.type === 'tool').map(block => block.tool)
+        : [],
+    );
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({
+      name: 'exec',
+      context: 'ls -la',
+      args: {command: 'ls -la'},
+      result: 'ok',
+    });
+    client.disconnect();
+  });
+
+  it('无 session_authority 时保留旧版原始请求', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    ws.ready(false);
+    await pending;
+    await client.call('session.create', {profile: 'main', cols: 100, title: ''});
+
+    expect(ws.sent[0].params).toEqual({profile: 'main', cols: 100, title: ''});
+    client.disconnect();
+  });
+});

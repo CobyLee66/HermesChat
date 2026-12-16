@@ -381,8 +381,8 @@ export class TimelineAggregator {
         });
       } else if (m.role === 'tool') {
         // 历史 clarify 工具行 → 只读已答卡（位置 = 行位置，即澄清发生处）。
-        // 投影的 tool 行只带 args 不带 result（server `_history_to_messages`），
-        // 答案文本不可得，题目一律显示「已作答」。
+        // 旧投影不带 result；v1.0.x 虽可能给 content，批量问题仍缺 qid 对应关系，
+        // 因此历史题卡沿用只读「已作答」口径。其它工具的 content 会恢复结果/diff。
         if (m.name === 'clarify') {
           const questions = normalizeClarifyQuestions(m.args ?? {});
           if (questions) {
@@ -397,12 +397,20 @@ export class TimelineAggregator {
             continue;
           }
         }
+        const result = stringifyResult(m.content);
         const tool: ToolCallBlock = {
-          toolId: m.row_id !== undefined ? `hist-${m.row_id}` : nextId('t'),
+          toolId:
+            m.row_id !== undefined
+              ? `hist-${m.row_id}`
+              : m.tool_call_id
+                ? `hist-${m.tool_call_id}`
+                : nextId('t'),
           name: m.name ?? 'tool',
           context: m.context,
           args: m.args,
           status: 'done',
+          result: result || undefined,
+          inlineDiff: diffFromResult(m.content) || undefined,
         };
         this.push({
           kind: 'assistant',

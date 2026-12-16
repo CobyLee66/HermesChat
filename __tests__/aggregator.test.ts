@@ -589,6 +589,31 @@ describe('TimelineAggregator 历史投影', () => {
     expect(reasonMsg.blocks[0]).toEqual({type: 'thinking', text: '想了一下'});
   });
 
+  it('hydrate：v1.0.x 工具行 content 恢复结果与原始 diff', () => {
+    const agg = new TimelineAggregator();
+    const diff = '@@ -1 +1 @@\n-old\n+new';
+    agg.hydrate([
+      {
+        role: 'tool',
+        name: 'patch',
+        context: 'src/a.ts',
+        args: {path: 'src/a.ts'},
+        content: JSON.stringify({diff}),
+        tool_call_id: 'call-patch',
+      },
+      {role: 'tool', name: 'exec', context: 'pwd', content: '/tmp'},
+    ]);
+    const tools = assistantItems(agg).flatMap(msg =>
+      msg.blocks.filter(b => b.type === 'tool').map(b => b.tool),
+    );
+    expect(tools[0]).toMatchObject({
+      toolId: 'hist-call-patch',
+      result: JSON.stringify({diff}),
+      inlineDiff: diff,
+    });
+    expect(tools[1]).toMatchObject({name: 'exec', result: '/tmp'});
+  });
+
   it('hydrate 后接 live 事件互不影响', () => {
     const agg = new TimelineAggregator();
     agg.hydrate([{role: 'user', text: '旧消息'}]);

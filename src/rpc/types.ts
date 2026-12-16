@@ -31,6 +31,8 @@ export interface GatewayEventFrame<P = unknown> {
   params: {
     type: string;
     session_id?: string;
+    profile?: string;
+    execution_generation?: number;
     payload?: P;
   };
 }
@@ -259,10 +261,12 @@ export interface ProjectedMessage {
   display_kind?: string;
   display_metadata?: Record<string, unknown>;
   reasoning?: string;
-  /** role=tool 时 */
+  /** role=tool 时；v1.0.x 对编辑/交互类工具额外返回原始结果 */
   name?: string;
   context?: string;
   args?: Record<string, unknown>;
+  content?: unknown;
+  tool_call_id?: string;
 }
 
 export interface SessionCreateResult {
