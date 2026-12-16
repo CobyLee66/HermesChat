@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Model picker loading on multiplex canonical gateways now routes
   `model.options` and `config.get` to the session's owning profile instead of
   failing with `not_found`.
+- Model and reasoning changes now retry once with the fresh revision and
+  execution generation returned by canonical `revision_conflict` /
+  `stale_generation` refusals. Retries never loop, and an older request cannot
+  overwrite a newer selection or roll the fences back.
 
 ## [0.2.7] - 2026-12-15
 

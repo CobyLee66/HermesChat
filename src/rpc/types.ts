@@ -15,6 +15,7 @@ export interface JsonRpcRequest {
 export interface JsonRpcError {
   code: number;
   message: string;
+  data?: Record<string, unknown>;
 }
 
 export interface JsonRpcResponse {

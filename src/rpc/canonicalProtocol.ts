@@ -96,6 +96,7 @@ export class CanonicalSessionProtocol {
   private attachments = new Map<string, {path: string; mime: string}[]>();
   private prompts = new Map<string, CanonicalPrompt>();
   private createRequestIds = new Map<string, string>();
+  private mutationVersions = new Map<string, number>();
 
   private routeProfile(sessionId: string, explicit?: unknown): unknown {
     if (typeof explicit === 'string' && explicit) {
@@ -154,6 +155,28 @@ export class CanonicalSessionProtocol {
     if (generation !== undefined && generation > (this.generations.get(key) ?? -1)) {
       this.generations.set(key, generation);
     }
+  }
+
+  private adoptFenceRefusal(sessionId: string, profile: unknown, error: unknown): boolean {
+    const data = (error as {data?: unknown} | null)?.data;
+    if (!data || typeof data !== 'object') {
+      return false;
+    }
+    const reason = (data as Params).reason;
+    if (reason !== 'revision_conflict' && reason !== 'stale_generation') {
+      return false;
+    }
+    const key = profileKey(sessionId, profile);
+    const revision = numberField((data as Params).revision);
+    const generation = numberField((data as Params).execution_generation);
+    // 迟到拒绝不得把较新 mutation 已推进的围栏倒退。
+    if (revision !== undefined && revision > (this.revisions.get(key) ?? -1)) {
+      this.revisions.set(key, revision);
+    }
+    if (generation !== undefined && generation > (this.generations.get(key) ?? -1)) {
+      this.generations.set(key, generation);
+    }
+    return revision !== undefined;
   }
 
   private normalizeSnapshot(value: Params, profile: unknown): SessionResumeResult {
@@ -252,15 +275,34 @@ export class CanonicalSessionProtocol {
     next: RpcCaller,
   ): Promise<Params> {
     await this.ensureFences(sessionId, profile, next);
-    const result = await next<Params>(
-      'session.mutate',
-      withProfile(
-        this.mutationParams(sessionId, profile, operation, payload, withGeneration),
-        profile,
-      ),
-    );
-    this.adoptMutationResult(result, profile);
-    return result;
+    const key = profileKey(sessionId, profile);
+    for (let attempt = 0; ; attempt += 1) {
+      const version = (this.mutationVersions.get(key) ?? 0) + 1;
+      this.mutationVersions.set(key, version);
+      try {
+        const result = await next<Params>(
+          'session.mutate',
+          withProfile(
+            this.mutationParams(sessionId, profile, operation, payload, withGeneration),
+            profile,
+          ),
+        );
+        this.adoptMutationResult(result, profile);
+        return result;
+      } catch (error) {
+        const freshFences = this.adoptFenceRefusal(sessionId, profile, error);
+        const retryable =
+          attempt === 0 &&
+          freshFences &&
+          (operation === 'model' || operation === 'reasoning') &&
+          this.mutationVersions.get(key) === version;
+        if (!retryable) {
+          throw error;
+        }
+        // 围栏拒绝确认本次未写入；模型/思考等级是幂等值设置，换一个新
+        // request id 按服务端回传的围栏重试一次。更新的用户操作会使旧请求失效。
+      }
+    }
   }
 
   async call<T = unknown>(method: string, params: Params = {}, next: RpcCaller): Promise<T> {

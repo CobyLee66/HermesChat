@@ -53,6 +53,7 @@
 
 - 附件：连接后调用只读 `runtime.describe`，同时协商 canonical 显式附件模式。`image.attach_bytes` 返回的 `{path,mime}` 由连接级适配层保存；`image.detach` 只改本地清单；下一次 `prompt.submit` 显式携带剩余图片并消费清单，避免旧隐式暂存队列把已删除图片再次发出。`file.attach` 仍使用同名 owner RPC 与 `@file:` 引用。
 - **revision / generation 是连接级状态**：来自 create/resume snapshot、`session.info` / `session.updated` / turn 事件及 mutation receipt；后续控制调用必须携带，不能只改方法名。
+- **围栏冲突恢复**：`session.mutate` 的 `revision_conflict` / `stale_generation` 会在 `error.data` 回传最新 `revision` / `execution_generation`，`RpcClient` 必须保留该 data。模型与思考等级属于幂等值设置：换新 request id 按新围栏重试一次即可，连续拒绝不得循环；rename/delete 等 CAS 写不自动重试。若期间已有更新 mutation，旧请求不得重试，迟到错误与回执也不得让围栏倒退（官方 Desktop `canonical-protocol.ts` 同口径）。
 - canonical 对会话缺失使用 `4001 not_found`，旧 standalone 的既有恢复逻辑使用 4007。`RpcClient` 仅对明确的 `not_found` / `session not found` 消息归一为 4007，其它 4001（尤其 `invalid_params`）保持原样，避免把参数错误误当会话失效进入自愈。
 - **multiplex foreign 派生边界**：旧 `session.create {parent_session_id,messages}` 的种子派生在 canonical create 契约中不存在。canonical `session.mutate branch` 会继承源会话 frozen policy，不能满足 App「复制到目标 profile 人格」的 D013 语义；跨库 export/import 也不是同一语义。该特殊路径仍需独立方案，不能用丢弃种子或继承源人格的分支冒充兼容。普通 own 会话的新建/恢复不受此边界影响。
 

@@ -28,10 +28,12 @@ interface PendingCall {
 
 export class RpcError extends Error {
   code: number;
-  constructor(code: number, message: string) {
+  data?: Record<string, unknown>;
+  constructor(code: number, message: string, data?: Record<string, unknown>) {
     super(message);
     this.name = 'RpcError';
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -136,7 +138,11 @@ export class RpcClient {
           return;
         }
         // 响应帧
-        const resp = frame as {id?: number; result?: unknown; error?: {code: number; message: string}};
+        const resp = frame as {
+          id?: number;
+          result?: unknown;
+          error?: {code: number; message: string; data?: Record<string, unknown>};
+        };
         if (typeof resp.id === 'number') {
           const call = this.pending.get(resp.id);
           if (call) {
@@ -150,7 +156,7 @@ export class RpcClient {
                 (message === 'not_found' || message === 'session not found')
                   ? 4007
                   : resp.error.code;
-              call.reject(new RpcError(code, message));
+              call.reject(new RpcError(code, message, resp.error.data));
             } else {
               call.resolve(resp.result);
             }

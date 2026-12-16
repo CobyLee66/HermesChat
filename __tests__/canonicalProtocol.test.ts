@@ -449,6 +449,180 @@ describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () 
     });
   });
 
+  it('围栏冲突按服务端新值重试一次，连续拒绝不循环', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    let modelAttempts = 0;
+    let reasoningAttempts = 0;
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'session.mutate') {
+        const operation = call.params?.operation;
+        if (operation === 'model') {
+          modelAttempts += 1;
+          if (modelAttempts === 1) {
+            throw Object.assign(new Error('revision_conflict'), {
+              data: {reason: 'revision_conflict', revision: 5, execution_generation: 8},
+            });
+          }
+          return {
+            session_id: 'stored1',
+            operation: 'model',
+            model: 'model-z',
+            revision: 6,
+            execution_generation: 8,
+          };
+        }
+        reasoningAttempts += 1;
+        throw Object.assign(new Error('stale_generation'), {
+          data: {reason: 'stale_generation', revision: 6, execution_generation: 9},
+        });
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    await protocol.call(
+      'config.set',
+      {key: 'model', value: 'model-z --provider custom:test', session_id: 'stored1'},
+      next,
+    );
+    await expect(
+      protocol.call(
+        'config.set',
+        {key: 'reasoning', value: 'high', session_id: 'stored1'},
+        next,
+      ),
+    ).rejects.toThrow('stale_generation');
+
+    const mutations = calls.filter(call => call.method === 'session.mutate');
+    expect(modelAttempts).toBe(2);
+    expect(reasoningAttempts).toBe(2);
+    expect(mutations.map(call => call.params?.expected_revision)).toEqual([3, 5, 6, 6]);
+    expect(mutations.map(call => call.params?.expected_generation)).toEqual([7, 8, 8, 9]);
+    expect(mutations[1].params?.request_id).not.toBe(mutations[0].params?.request_id);
+    expect(mutations[3].params?.request_id).not.toBe(mutations[2].params?.request_id);
+  });
+
+  it('模型与思考等级同时提交时，后提交者冲突重试且回执不倒退', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    let completeModel!: (value: Record<string, unknown>) => void;
+    let reasoningAttempts = 0;
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'session.mutate') {
+        if (call.params?.operation === 'model') {
+          return new Promise(resolve => {
+            completeModel = resolve;
+          });
+        }
+        reasoningAttempts += 1;
+        if (reasoningAttempts === 1) {
+          throw Object.assign(new Error('revision_conflict'), {
+            data: {reason: 'revision_conflict', revision: 4, execution_generation: 8},
+          });
+        }
+        return {
+          session_id: 'stored1',
+          operation: 'reasoning',
+          effort: 'high',
+          revision: 5,
+          execution_generation: 8,
+        };
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    const model = protocol.call(
+      'config.set',
+      {key: 'model', value: 'model-z --provider custom:test', session_id: 'stored1'},
+      next,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    await protocol.call(
+      'config.set',
+      {key: 'reasoning', value: 'high', session_id: 'stored1'},
+      next,
+    );
+    completeModel({
+      session_id: 'stored1',
+      operation: 'model',
+      model: 'model-z',
+      revision: 4,
+      execution_generation: 8,
+    });
+    await model;
+
+    const mutations = calls.filter(call => call.method === 'session.mutate');
+    expect(reasoningAttempts).toBe(2);
+    expect(mutations.map(call => call.params?.expected_revision)).toEqual([3, 3, 4]);
+    expect(mutations.map(call => call.params?.expected_generation)).toEqual([7, 7, 8]);
+    await protocol.call(
+      'config.set',
+      {key: 'reasoning', value: 'max', session_id: 'stored1'},
+      next,
+    );
+    expect(calls.at(-1)?.params).toMatchObject({
+      expected_revision: 5,
+      expected_generation: 8,
+    });
+  });
+
+  it('旧 mutation 的迟到冲突不重试，也不倒退新请求的围栏', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    let rejectA!: (error: unknown) => void;
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'session.mutate') {
+        const payload = call.params?.payload as {model?: string};
+        if (payload.model === 'a') {
+          return new Promise((_resolve, reject) => {
+            rejectA = reject;
+          });
+        }
+        return {
+          session_id: 'stored1',
+          operation: 'model',
+          model: payload.model,
+          revision: 7,
+          execution_generation: 9,
+        };
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    const setModel = (model: string) =>
+      protocol.call('config.set', {key: 'model', value: model, session_id: 'stored1'}, next);
+
+    const a = setModel('a');
+    await Promise.resolve();
+    await Promise.resolve();
+    await setModel('b');
+    rejectA(
+      Object.assign(new Error('revision_conflict'), {
+        data: {reason: 'revision_conflict', revision: 5, execution_generation: 8},
+      }),
+    );
+    await expect(a).rejects.toThrow('revision_conflict');
+    await setModel('c');
+
+    const mutations = calls.filter(call => call.method === 'session.mutate');
+    expect(mutations.map(call => (call.params?.payload as {model?: string}).model)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(mutations[2].params).toMatchObject({
+      expected_revision: 7,
+      expected_generation: 9,
+    });
+  });
+
   it('prompt.submit 自动带 submission_id', async () => {
     const protocol = new CanonicalSessionProtocol();
     const {next, calls} = mockNext(() => ({status: 'queued'}));
@@ -631,6 +805,47 @@ describe('RpcClient canonical 握手集成', () => {
       args: {command: 'ls -la'},
       result: 'ok',
     });
+    client.disconnect();
+  });
+
+  it('真实 RpcClient 保留拒绝 data 并按新围栏重试模型 mutation', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    FakeWebSocket.responses.push(
+      () => ({capabilities: [], session_create: {sources: ['gui'], parameters: []}}),
+      () => snapshot(),
+      () => ({
+        error: {
+          code: 4001,
+          message: 'revision_conflict',
+          data: {reason: 'revision_conflict', revision: 5, execution_generation: 8},
+        },
+      }),
+      request => ({
+        session_id: 'stored1',
+        operation: 'model',
+        model: (request.params?.payload as {model?: string}).model,
+        revision: 6,
+        execution_generation: 8,
+      }),
+    );
+    ws.ready(true);
+    await pending;
+    await client.call('session.resume', {session_id: 'stored1', profile: 'main'});
+    const result = await client.call<{model?: string}>('config.set', {
+      key: 'model',
+      value: 'model-z --provider custom:test',
+      session_id: 'stored1',
+    });
+
+    expect(result.model).toBe('model-z');
+    const mutations = ws.sent.filter(request => request.method === 'session.mutate');
+    expect(mutations).toHaveLength(2);
+    expect(mutations.map(request => request.params?.expected_revision)).toEqual([3, 5]);
+    expect(mutations.map(request => request.params?.expected_generation)).toEqual([7, 8]);
+    expect(mutations[1].params?.request_id).not.toBe(mutations[0].params?.request_id);
+    expect(mutations.every(request => request.params?.profile === 'main')).toBe(true);
     client.disconnect();
   });
 
