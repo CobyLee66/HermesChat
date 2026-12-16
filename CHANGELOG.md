@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Hermes v1.0.x canonical gateways now work for creating and resuming chats:
-  the client no longer sends the legacy-only `cols` create parameter, and it
-  requests the display projection so stored assistant text, tool names,
+  the client no longer sends the legacy-only `cols` create parameter or an
+  empty title (also rejected by canonical title validation), and it requests
+  the display projection so stored assistant text, tool names,
   arguments, results, and edit diffs render instead of blank tool cards.
 - Added a connection-level canonical compatibility layer for prompt submission,
   interrupts, approval/clarify responses, usage reads, rename/delete, model and
@@ -19,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Image attachments now use the explicit canonical attachment list, so removed
   images cannot be resent by the legacy implicit queue. Legacy gateways keep
   their original wire behavior.
+- Session-list loading now shows only the top pull-to-refresh indicator; the
+  duplicate blue spinner in the empty-state area has been removed.
 
 ## [0.2.7] - 2026-12-15
 

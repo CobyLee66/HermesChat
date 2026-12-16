@@ -66,22 +66,24 @@ function mockNext(
 }
 
 describe('CanonicalSessionProtocol 会话与历史投影', () => {
-  it('新建会话移除 cols，带幂等 id 与 gui source', async () => {
+  it('新建会话移除 cols 和空标题，带幂等 id 与 gui source', async () => {
     const protocol = new CanonicalSessionProtocol();
     const {next, calls} = mockNext(() => snapshot({display_messages: []}));
     await protocol.call('session.create', {profile: 'main', cols: 100, title: ''}, next);
+    await protocol.call('session.create', {profile: 'main', cols: 100, title: '命名会话'}, next);
 
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0]).toEqual({
       method: 'session.create',
       params: {
         profile: 'main',
-        title: '',
         request_id: expect.any(String),
         source: 'gui',
       },
     });
     expect(calls[0].params).not.toHaveProperty('cols');
+    expect(calls[0].params).not.toHaveProperty('title');
+    expect(calls[1].params).toMatchObject({title: '命名会话'});
   });
 
   it('resume 请求 display_projection，工具名称/参数来自 display_messages', async () => {
@@ -543,11 +545,11 @@ describe('RpcClient canonical 握手集成', () => {
     const create = ws.sent.find(request => request.method === 'session.create');
     expect(create?.params).toMatchObject({
       profile: 'main',
-      title: '',
       source: 'gui',
       request_id: expect.any(String),
     });
     expect(create?.params).not.toHaveProperty('cols');
+    expect(create?.params).not.toHaveProperty('title');
     client.disconnect();
   });
 

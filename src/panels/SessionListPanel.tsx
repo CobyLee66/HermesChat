@@ -6,7 +6,6 @@
 
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  ActivityIndicator,
   BackHandler,
   FlatList,
   Platform,
@@ -307,9 +306,7 @@ export function SessionListPanel({
         ListEmptyComponent={
           // 加载中与加载失败绝不能渲染成「没有任何会话」（假空态已踩坑：
           // 重连窗口内 refresh 秒败、byProfile 无数据，用户误以为会话丢了）
-          loading && sessions.length === 0 ? (
-            <ActivityIndicator style={styles.loading} color={Colors.accent} />
-          ) : loadError && sessions.length === 0 ? (
+          loading && sessions.length === 0 ? undefined : loadError && sessions.length === 0 ? (
             <View style={styles.emptyWrap}>
               <Text style={styles.errorText}>
                 {t('session.loadFailed', {error: loadError})}
@@ -565,7 +562,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   // 加载/错误空态（ProfileListScreen 同款模式）
-  loading: {marginTop: 48},
   emptyWrap: {alignItems: 'center', marginTop: 48},
   errorText: {color: Colors.danger, fontSize: 14},
   retryBtn: {

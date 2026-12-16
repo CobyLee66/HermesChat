@@ -270,6 +270,11 @@ export class CanonicalSessionProtocol {
     if (method === 'session.create') {
       const input = {...params};
       delete input.cols;
+      // 未命名新会话在旧客户端里用空串表示；canonical 会把空标题
+      // sanitize 成 None 并拒绝，必须与真正的命名请求区分开。
+      if (input.title === '') {
+        delete input.title;
+      }
       if (input.parent_session_id !== undefined || input.messages !== undefined) {
         // canonical 的派生是 parent 上的 branch mutation，不能再把种子消息
         // 静默丢弃后新建空会话；显式失败比制造一条历史缺失的会话安全。

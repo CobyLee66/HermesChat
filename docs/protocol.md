@@ -36,7 +36,7 @@
 
 | App 业务调用 | canonical wire / 处理 |
 |---|---|
-| `session.create` | 去掉 `cols`，补 `request_id` 与 `source:'gui'`；普通新会话返回同一 snapshot 适配形状 |
+| `session.create` | 去掉 `cols`，补 `request_id` 与 `source:'gui'`；旧客户端默认的 `title:''` 必须省略（`validate_title` 会将空标题 sanitize 为 `None` 并抛 `invalid_params`），非空标题保留；普通新会话返回同一 snapshot 适配形状 |
 | `session.resume` | 增加 `display_projection:true`，以 `display_messages` 替代原始 `messages`；`prompts` 拆成旧 `pending_approval/pending_clarify`，`prompt_id` 补别名为 `request_id` |
 | `session.history` | `session.transcript {limit:500,order:'latest',inline_images:true}`，取显示行并滤掉 compaction 行 |
 | `session.usage` | `session.stats`，字段映射回 `input/output/total/calls/context_*`（`last_prompt_tokens/context_length` 是上下文占用来源） |
