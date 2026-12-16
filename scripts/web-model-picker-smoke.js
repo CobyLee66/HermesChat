@@ -3,7 +3,7 @@
  *
  * 被测行为：
  *   1. 会话 A 流式输出中，回列表新建空会话 B 并进入；
- *   2. B 中打开「切换模型」弹窗：列表须一次加载完成（不等流式结束）；
+ *   2. B 中点击顶部模型文本直开「切换模型」弹窗：列表须一次加载完成（不等流式结束）；
  *   3. 弹窗打开期间（流式仍在继续）：model.options / config.get(reasoning)
  *      各恰好收到 1 次（修复前每个 delta 重发一对 RPC，此处会飙到几十）；
  *   4. 两步确认（2026-10-18 用户要求）：点模型 / 思考等级只改本地选择
@@ -159,8 +159,7 @@ async function main() {
     await page.getByText('新会话', {exact: true}).click();
     await page.getByPlaceholder('发消息…').waitFor({timeout: 8000});
 
-    await page.getByText('⋯').click();
-    await page.getByText('切换模型', {exact: true}).first().click();
+    await page.locator('[data-testid="chat-header-model"]').click();
 
     // 列表须在流式进行中一次加载出来（修复前卡在 spinner/超时）
     await page.getByText('Mock Provider').waitFor({timeout: 8000});

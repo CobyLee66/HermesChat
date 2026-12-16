@@ -46,6 +46,7 @@
 | `session.title`（写） | `session.mutate {operation:'rename',payload:{title},expected_revision}` |
 | `session.delete` | 必要时先 resume 补齐围栏，再 `session.mutate {operation:'delete',expected_revision,expected_generation}` |
 | `session.close` | `session.detach {session_id,subscription_id}` |
+| `model.options` / `config.get` | 同名只读 RPC 也必须补 create/resume 学到的 `profile`；multiplex 下仅带 `session_id` 会在默认 profile 鉴权并返回 `not_found` |
 | `config.set model` | `session.mutate {operation:'model',payload:{model,provider?},expected_revision,expected_generation}` |
 | 会话级 `config.set reasoning` | `session.mutate {operation:'reasoning',payload:{effort}}`；global 仍走 `config.set` |
 | `prompt.submit` | 补 `submission_id`；图片显式放在 `attachments:[{path,mime}]` |

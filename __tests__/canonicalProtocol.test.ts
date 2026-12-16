@@ -372,6 +372,40 @@ describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () 
     });
   });
 
+  it('模型列表与思考等级读取复用 resume 学到的 owner profile', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.method === 'session.resume') {
+        return snapshot();
+      }
+      if (call.method === 'model.options') {
+        return {providers: [], model: 'model-x', provider: 'custom:test'};
+      }
+      if (call.method === 'config.get') {
+        return {value: 'medium'};
+      }
+      throw new Error(`unexpected: ${call.method}`);
+    });
+    await protocol.call('session.resume', {session_id: 'stored1', profile: 'main'}, next);
+    await protocol.call('model.options', {session_id: 'stored1'}, next);
+    await protocol.call(
+      'config.get',
+      {key: 'reasoning', session_id: 'stored1'},
+      next,
+    );
+
+    expect(calls.slice(1)).toEqual([
+      {
+        method: 'model.options',
+        params: {session_id: 'stored1', profile: 'main'},
+      },
+      {
+        method: 'config.get',
+        params: {key: 'reasoning', session_id: 'stored1', profile: 'main'},
+      },
+    ]);
+  });
+
   it('切模型与会话级 reasoning 走 mutation，并推进 generation', async () => {
     const protocol = new CanonicalSessionProtocol();
     const {next, calls} = mockNext(call => {

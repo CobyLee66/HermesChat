@@ -6,7 +6,7 @@
  * TextInput 冒泡命中背景 onPress 直接关弹窗——原生端 TextInput 抢占 responder
  * 无此问题，故仅桌面/web 复现。修复 = 背景层与卡片改兄弟节点，SessionListPanel
  * 先例）：
- *   1. 聊天页 ⋯ → 重命名会话：弹窗打开、输入框预填当前标题；
+ *   1. 点击聊天页顶部标题直开重命名（后续场景保留 ⋯ 菜单路径）：弹窗打开、输入框预填当前标题；
  *   2. 【核心回归】真实鼠标点击输入框 → 弹窗不得关闭，且键盘可直接编辑；
  *   3. 点「重命名」：弹窗关闭、mock 收到 session.title 写形式、
  *      头部/列表标题即时刷新；
@@ -162,7 +162,10 @@ async function main() {
     await page.getByPlaceholder('发消息…').waitFor({timeout: 15000});
 
     // ─── 3. 打开重命名弹窗：预填当前标题 ──────────────────────────
-    const input = await openRenameModal(page);
+    await page.locator('[data-testid="chat-header-title"]').click();
+    const input = page.getByPlaceholder('输入新的会话标题');
+    await input.waitFor({timeout: 5000});
+    await page.waitForTimeout(700);
     check(
       (await input.inputValue()) === TITLE,
       `输入框预填当前标题（实际 "${await input.inputValue()}"）`,
@@ -174,6 +177,7 @@ async function main() {
     // RNW Modal 自带 focus trap，弹层打开时 DOM 焦点先落在陷阱容器
     // （click 后焦点正常落到输入框，RNW 内部行为，与本修复无关）。
     await input.click();
+    await page.keyboard.press('ControlOrMeta+A');
     await page.waitForTimeout(400);
     check(
       await page.getByPlaceholder('输入新的会话标题').isVisible(),

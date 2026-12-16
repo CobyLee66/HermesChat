@@ -397,6 +397,12 @@ export class CanonicalSessionProtocol {
       );
     }
 
+    if (method === 'model.options' || method === 'config.get') {
+      // 这两个只读 RPC 也按 session_id 鉴权；multiplex 下必须回到
+      // resume/create 学到的 owner，否则默认 profile 会报 not_found。
+      return next<T>(method, withProfile(params, profile));
+    }
+
     if (method === 'config.set' && params.key === 'model') {
       const [model, ...flags] = String(params.value ?? '').trim().split(/\s+/);
       const payload: Params = {model};

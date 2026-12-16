@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Chat headers now open the existing rename dialog from the session title and
+  the model picker from the model subtitle, while keeping the overflow menu.
+
 ### Fixed
 
 - Hermes v1.0.x canonical gateways now work for creating and resuming chats:
@@ -22,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their original wire behavior.
 - Session-list loading now shows only the top pull-to-refresh indicator; the
   duplicate blue spinner in the empty-state area has been removed.
+- Model picker loading on multiplex canonical gateways now routes
+  `model.options` and `config.get` to the session's owning profile instead of
+  failing with `not_found`.
 
 ## [0.2.7] - 2026-12-15
 

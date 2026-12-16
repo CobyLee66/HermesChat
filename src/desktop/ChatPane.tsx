@@ -92,10 +92,14 @@ export function ChatPane({
     menuVisible: false,
     modelPickerVisible: false,
     infoVisible: false,
+    renameVisible: false,
   });
   const [attachPanelOpen, setAttachPanelOpen] = useState(false);
   const openModelPicker = useCallback(() => {
     setOverlays(s => ({...s, modelPickerVisible: true}));
+  }, []);
+  const openRename = useCallback(() => {
+    setOverlays(s => ({...s, renameVisible: true}));
   }, []);
 
   // 发送即回底恢复跟随（上滑浏览时发消息也能立刻看到回复）
@@ -133,7 +137,7 @@ export function ChatPane({
     [],
   );
 
-  // Esc 关闭：搜索栏 > 菜单 > 模型面板 > 会话信息
+  // Esc 关闭：搜索栏 > 菜单 > 模型面板 > 重命名 > 会话信息
   useEffect(() => {
     const onKey = (ev: {key?: string}) => {
       if (ev.key !== 'Escape') {
@@ -149,6 +153,9 @@ export function ChatPane({
         }
         if (s.modelPickerVisible) {
           return {...s, modelPickerVisible: false};
+        }
+        if (s.renameVisible) {
+          return {...s, renameVisible: false};
         }
         if (s.infoVisible) {
           return {...s, infoVisible: false};
@@ -292,6 +299,8 @@ export function ChatPane({
           <ChatHeaderTitle
             sessionId={chat.sessionId}
             title={chat.title || t('chat.defaultTitle')}
+            onPressTitle={chatState?.foreign ? undefined : openRename}
+            onPressModel={openModelPicker}
           />
         </View>
         <TouchableOpacity

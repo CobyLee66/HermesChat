@@ -3,7 +3,7 @@
  * 手机 ChatScreen 与桌面 ChatPane 共用；开关状态由调用方持有。
  */
 
-import React, {useCallback, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {
   Modal,
   StyleSheet,
@@ -25,6 +25,7 @@ export interface ChatOverlaysState {
   menuVisible: boolean;
   modelPickerVisible: boolean;
   infoVisible: boolean;
+  renameVisible: boolean;
 }
 
 export function ChatOverlays({
@@ -54,6 +55,7 @@ export function ChatOverlays({
   // foreign 只读会话（未 resume 的 multiplex 大库行）：改名/删除 RPC 都够不到，
   // 菜单里隐藏这两项
   const foreign = useChatStore(s => s.bySession[sessionId]?.foreign ?? null);
+  const currentTitle = useChatStore(s => s.bySession[sessionId]?.title ?? '');
   // 逐个 action 选择器（引用稳定）：全 store 订阅会让本组件在任意会话流式
   // 期间每 delta 重渲染，进而把内联回调打成新引用（ModelPicker 风暴根因）
   const switchModel = useChatStore(s => s.switchModel);
@@ -61,26 +63,24 @@ export function ChatOverlays({
   const setReasoningLevel = useChatStore(s => s.setReasoningLevel);
   const fetchReasoningLevel = useChatStore(s => s.fetchReasoningLevel);
 
-  // 改名弹窗（本地状态：仅本组件渲染）
-  const [rename, setRename] = useState<{visible: boolean; text: string}>({
-    visible: false,
-    text: '',
-  });
+  const [renameText, setRenameText] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRenameText(null);
+  }, [state.renameVisible, sessionId]);
 
   const openRename = useCallback(() => {
-    setState({menuVisible: false});
-    const current = useChatStore.getState().bySession[sessionId]?.title ?? '';
-    setRename({visible: true, text: current});
-  }, [sessionId, setState]);
+    setState({menuVisible: false, renameVisible: true});
+  }, [setState]);
 
   const closeRename = useCallback(
-    () => setRename(r => ({...r, visible: false})),
-    [],
+    () => setState({renameVisible: false}),
+    [setState],
   );
 
   const submitRename = useCallback(() => {
-    const next = rename.text.trim();
-    setRename({visible: false, text: ''});
+    const next = (renameText ?? currentTitle).trim();
+    setState({renameVisible: false});
     if (!next) {
       return;
     }
@@ -90,7 +90,7 @@ export function ChatOverlays({
       .catch(e =>
         alertError(t('session.renameFailed'), e instanceof Error ? e.message : String(e)),
       );
-  }, [rename.text, sessionId, t]);
+  }, [renameText, currentTitle, sessionId, setState, t]);
 
   const onDelete = useCallback(() => {
     setState({menuVisible: false});
@@ -246,7 +246,7 @@ export function ChatOverlays({
 
       {/* 重命名弹窗：session.title RPC 写形式，成功后头部/列表即时刷新（D032） */}
       <Modal
-        visible={rename.visible}
+        visible={state.renameVisible}
         transparent
         animationType="fade"
         onRequestClose={closeRename}>
@@ -266,8 +266,8 @@ export function ChatOverlays({
             <Text style={styles.infoTitle}>{t('chat.rename')}</Text>
             <TextInput
               style={styles.renameInput}
-              value={rename.text}
-              onChangeText={text => setRename(r => ({...r, text}))}
+              value={renameText ?? currentTitle}
+              onChangeText={setRenameText}
               placeholder={t('chat.renamePlaceholder')}
               placeholderTextColor={Colors.textSecondary}
               autoFocus

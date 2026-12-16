@@ -1,6 +1,7 @@
 /**
  * ChatHeaderTitle — 聊天顶栏标题：会话标题 + 模型/上下文/思考等级小字副标题。
- * 订阅 chat store，随 usage/标题事件自动刷新。手机原生 header 与桌面聊天列头共用。
+ * 可分别把标题、副标题接成重命名与切模型按钮；手机原生 header 与桌面聊天列头共用。
+ * 订阅 chat store，随 usage/标题事件自动刷新。
  *
  * title 参数只是「打开会话那一刻」的种子（路由参数/壳选中态），真正的标题以
  * store 为准：/title 命令读回、首轮自动命名（session.title 事件）、
@@ -26,9 +27,13 @@ export function formatTokens(n: number): string {
 export const ChatHeaderTitle = React.memo(function ChatHeaderTitle({
   sessionId,
   title,
+  onPressTitle,
+  onPressModel,
 }: {
   sessionId: string;
   title: string;
+  onPressTitle?: () => void;
+  onPressModel?: () => void;
 }) {
   const info = useChatStore(s => s.bySession[sessionId]?.info);
   const storeTitle = useChatStore(s => s.bySession[sessionId]?.title);
@@ -50,5 +55,14 @@ export const ChatHeaderTitle = React.memo(function ChatHeaderTitle({
     parts.push(effort);
   }
   const subtitle = parts.length > 0 ? parts.join(' · ') : null;
-  return <HeaderTitleView title={shownTitle} subtitle={subtitle} />;
+  return (
+    <HeaderTitleView
+      title={shownTitle}
+      subtitle={subtitle}
+      onPressTitle={onPressTitle}
+      onPressSubtitle={onPressModel}
+      titleTestID="chat-header-title"
+      subtitleTestID="chat-header-model"
+    />
+  );
 });

@@ -44,10 +44,14 @@ export function ChatScreen() {
     menuVisible: false,
     modelPickerVisible: false,
     infoVisible: false,
+    renameVisible: false,
   });
   const [attachPanelOpen, setAttachPanelOpen] = useState(false);
   const openModelPicker = useCallback(() => {
     setOverlays(s => ({...s, modelPickerVisible: true}));
+  }, []);
+  const openRename = useCallback(() => {
+    setOverlays(s => ({...s, renameVisible: true}));
   }, []);
 
   // 输入框状态 + 斜杠补全 + 发送分流（与桌面 ChatPane 共用）；
@@ -150,6 +154,8 @@ export function ChatScreen() {
           <ChatHeaderTitle
             sessionId={sessionId}
             title={title || t('chat.defaultTitle')}
+            onPressTitle={foreign ? undefined : openRename}
+            onPressModel={openModelPicker}
           />
       ),
       headerRight: () => (
@@ -160,7 +166,7 @@ export function ChatScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, sessionId, title, t]);
+  }, [navigation, sessionId, title, t, foreign, openModelPicker, openRename]);
 
   // foreign 会话首次发送完成派生：切到派生出的 own 会话（事件流都走新 sid）
   useEffect(() => {

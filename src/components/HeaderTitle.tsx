@@ -1,5 +1,5 @@
 import React from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 
 import {Colors} from './theme';
 
@@ -11,19 +11,46 @@ import {Colors} from './theme';
 export function HeaderTitleView({
   title,
   subtitle,
+  onPressTitle,
+  onPressSubtitle,
+  titleTestID,
+  subtitleTestID,
 }: {
   title: string;
   subtitle?: string | null;
+  onPressTitle?: () => void;
+  onPressSubtitle?: () => void;
+  titleTestID?: string;
+  subtitleTestID?: string;
 }) {
+  const interactive = Boolean(onPressTitle || onPressSubtitle);
   return (
-    <View style={styles.wrap} pointerEvents="none">
-      <Text style={styles.title} numberOfLines={1}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {subtitle}
+    <View style={styles.wrap} pointerEvents={interactive ? 'auto' : 'none'}>
+      <TouchableOpacity
+        testID={titleTestID}
+        style={onPressTitle ? styles.pressable : undefined}
+        disabled={!onPressTitle}
+        accessibilityRole={onPressTitle ? 'button' : undefined}
+        activeOpacity={0.65}
+        hitSlop={4}
+        onPress={onPressTitle}>
+        <Text style={styles.title} numberOfLines={1}>
+          {title}
         </Text>
+      </TouchableOpacity>
+      {subtitle ? (
+        <TouchableOpacity
+          testID={subtitleTestID}
+          style={onPressSubtitle ? styles.pressable : undefined}
+          disabled={!onPressSubtitle}
+          accessibilityRole={onPressSubtitle ? 'button' : undefined}
+          activeOpacity={0.65}
+          hitSlop={4}
+          onPress={onPressSubtitle}>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </TouchableOpacity>
       ) : null}
     </View>
   );
@@ -37,4 +64,11 @@ const styles = StyleSheet.create({
   },
   title: {fontSize: 15, fontWeight: '600', color: Colors.text},
   subtitle: {fontSize: 11, color: Colors.textSecondary, marginTop: 1},
+  pressable: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
+    minHeight: 24,
+    paddingHorizontal: 4,
+  },
 });
