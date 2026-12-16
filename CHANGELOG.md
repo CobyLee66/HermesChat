@@ -34,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   execution generation returned by canonical `revision_conflict` /
   `stale_generation` refusals. Retries never loop, and an older request cannot
   overwrite a newer selection or roll the fences back.
+- Plain text prompts no longer send an empty canonical `attachments` array,
+  which the server rejects as `invalid_params`; attachments are sent only when
+  the list is non-empty.
+- Newly created sessions now appear immediately in the current profile's list,
+  so they can be reopened even when canonical gateways emit no
+  `sessions.changed` event.
+- Desktop direct connections to a loopback Hermes v1.0.x gateway now fall back
+  to the persisted local `webapp/session-token` when the home page has no
+  embedded token. Remote direct connections still require a manual token.
 
 ## [0.2.7] - 2026-12-15
 

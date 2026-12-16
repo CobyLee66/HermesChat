@@ -499,6 +499,7 @@ export class CanonicalSessionProtocol {
 
     if (method === 'prompt.submit') {
       const key = profileKey(sid, profile);
+      const attachments = params.attachments ?? this.attachments.get(key) ?? [];
       const result = await next<T>(
         method,
         withProfile(
@@ -507,7 +508,11 @@ export class CanonicalSessionProtocol {
             ...(!params.submission_id && !params.input_id
               ? {submission_id: requestId('submit')}
               : null),
-            attachments: params.attachments ?? this.attachments.get(key) ?? [],
+            // canonical 的 attachments 是「非空清单或省略」；空数组会被
+            // admit_attachments 判为 invalid_params，普通文本发送必须省略。
+            ...(Array.isArray(attachments) && attachments.length > 0
+              ? {attachments}
+              : null),
           },
           profile,
         ),

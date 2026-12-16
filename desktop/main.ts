@@ -919,7 +919,10 @@ function registerIpc(): void {
       const task: Promise<{token: string}> = (async () => {
         proxyUpstream = {host, port};
         try {
-          const token = manualToken || (await fetchGatewayToken(host, port));
+          const token =
+            manualToken ||
+            (await fetchGatewayToken(host, port)) ||
+            readLoopbackSessionToken(host);
           if (!token) {
             throw new Error(dt('direct.tokenExtractFail'));
           }
@@ -969,6 +972,49 @@ function fetchGatewayToken(
     );
     req.on('error', err => reject(err));
   });
+}
+
+function readLoopbackSessionToken(host: string): string {
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host.toLowerCase())) {
+    return '';
+  }
+  const roots = [
+    process.env.HERMES_HOME,
+    path.join(app.getPath('home'), '.hermes'),
+  ].filter((value): value is string => Boolean(value));
+  const read = (root: string): string => {
+    try {
+      return fs.readFileSync(path.join(root, 'webapp', 'session-token'), 'utf8').trim();
+    } catch {
+      return '';
+    }
+  };
+  for (const root of new Set(roots)) {
+    const token = read(root);
+    if (token) {
+      return token;
+    }
+  }
+  // 首页不再内嵌 token 的 Hermes 1.0.x 与 SSH 路径共用持久化凭据；
+  // 仅回环直连可读本机文件，远程直连仍必须手动填写。
+  for (const root of new Set(roots)) {
+    try {
+      const profiles = fs
+        .readdirSync(path.join(root, 'profiles'), {withFileTypes: true})
+        .filter(entry => entry.isDirectory())
+        .map(entry => entry.name)
+        .sort();
+      for (const profile of profiles) {
+        const token = read(path.join(root, 'profiles', profile));
+        if (token) {
+          return token;
+        }
+      }
+    } catch {
+      // 没有 profiles 目录时继续返回空，由调用方显示手动填写提示。
+    }
+  }
+  return '';
 }
 
 // ─── 桌面能力 IPC（文件选择 / 读文件 / 系统通知） ─────────────────

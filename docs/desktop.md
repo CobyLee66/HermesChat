@@ -9,7 +9,7 @@
 - **壳**：`desktop/main.ts`（Electron 主进程）+ `desktop/preload.ts`（contextBridge → `window.hermesDesktop`），tsconfig 独立（`desktop/tsconfig.json`，nodeNext），`npm run desktop:build` 编译到 `desktop/dist/`。
 - **SSH 隧道**：主进程 ssh2 实现 HermesSsh 契约（docs/ssh-module.md §2/§6 全语义对齐：错误码 E_*、keepalive 15s×3、exec 8MiB 上限、stopCommand/closeLocalForward/disconnect 幂等、被杀 task exit=-1 恰好一次、HostKey accept-new 持久化 `userData/known-hosts.json`）。渲染层 `src/ssh/desktopHermesSsh.ts` 是桥的 typed wrapper，**vite alias 把 `./HermesSsh` 指到它**（替代原 web-stubs/HermesSsh.ts），因此 `SshTunnelTransport`/`SshManager` 的 bootstrap 与重连逻辑单源复用，零改动（`isAvailable=true` 时 execRemote 自动启用，multiplex/foreign 只读链路可用）。
 - **回环代理（关键差异）**：渲染层从 `http://127.0.0.1:<port>` 加载（主进程 HTTP+WS 服务），同源无 CORS；`/api/**`（含 /api/ws upgrade）反代到**代理上游**，Host/Origin 重写策略 = vite.config.ts 已验证方案。端口跨次启动稳定（`userData/proxy-port.json` 记忆，51899 起顺延）——**端口变 = localStorage origin 变 = 配置丢失**，故必须记忆复用。`src/ssh/desktopBridge.ts` 的 `DesktopSshTransport` 只做一件事：隧道 connect 后把 wsUrl/httpUrl 改写为同源相对地址。
-- **代理上游（2026-09-08 直连模式泛化）**：主进程 `proxyUpstream: {host, port} | null` 单槽位，同一时刻只有一条连接。SSH 隧道 = `openLocalForward` 登记隧道本地端口（`127.0.0.1:<localPort>`）；直连配置 = 新 IPC `desktop:directConnect {host, port, token?}` 登记 gateway 地址本身，token 手动优先、否则主进程 GET 首页代提 `__HERMES_SESSION_TOKEN__`（渲染层与 gateway 跨源，fetch 不可靠），`desktop:directDisconnect` 清空；上游未建立时 /api 返回 503。渲染层变体 `DesktopDirectTransport`（同在 desktopBridge.ts）拿到 token 后同样改写为同源相对地址。
+- **代理上游（2026-09-08 直连模式泛化）**：主进程 `proxyUpstream: {host, port} | null` 单槽位，同一时刻只有一条连接。SSH 隧道 = `openLocalForward` 登记隧道本地端口（`127.0.0.1:<localPort>`）；直连配置 = 新 IPC `desktop:directConnect {host, port, token?}` 登记 gateway 地址本身，token 手动优先、否则主进程 GET 首页代提 `__HERMES_SESSION_TOKEN__`（渲染层与 gateway 跨源，fetch 不可靠），`desktop:directDisconnect` 清空；上游未建立时 /api 返回 503。渲染层变体 `DesktopDirectTransport`（同在 desktopBridge.ts）拿到 token 后同样改写为同源相对地址。**Hermes 1.0.x 补充（D070）**：仅 `127.0.0.1 / localhost / ::1` 回环直连在首页无 token 时只读 `$HERMES_HOME` 或 `~/.hermes` 及 profiles 下的 `webapp/session-token`；token 不写日志，远程直连仍手动填写。
 - **引擎选择**：`App.tsx` → `Platform.OS==='web'` 时 `hasDesktopBridge() ? initDesktopEngine() : initWebDirectEngine()`。桌面隐藏「浏览器直连」入口（直连场景已由「直连」配置类型覆盖）。
 
 ### 8.2 响应式布局（宽度驱动，与是否 Electron 无关）
@@ -44,7 +44,7 @@
 - 悬停（hover）态待打磨；聊天图片点击灯箱已由共享 `ImageViewer` 实现（原 URI + contain、关闭按钮 / Android 返回 / Escape）；助手消息 web 侧已随 markdown-it HTML 原生可选中，用户消息选中/复制待统一。会话行右键菜单已做（复制标题/删除），profile 行/聊天气泡区右键未做。
 - 语音 webm/opus 是否被服务端 faster-whisper 正常转写待真机验证（mp4/aac 已优先选用）。
 - 未做：深色模式、托盘、自动更新、safeStorage 加密私钥（私钥仍 localStorage 明文，与手机版策略一致）。
-- 真实 SSH 隧道 GUI 全流程（填配置→连接→聊天）待用户在 Electron/Windows 包验收；自动化验证只覆盖壳启动与代理（不碰 live 服务写操作）。
+- 真实 SSH 隧道 GUI 全流程（填配置→连接→聊天）待用户在 Electron/Windows 包验收。只读自动化 `scripts/desktop-direct-smoke.js` 使用独立临时 userData 验证回环直连与 Profile 列表；`scripts/desktop-live-canonical-smoke.js` 覆盖新建/发送/回复/改名/模型/历史重进/中断/删除，必须显式 `HERMES_LIVE_SMOKE=1`，仅操作专用测试会话，可用 `HERMES_SMOKE_CLEANUP_IDS` 按 id 清理失败遗留。
 
 ### 8.6 诊断日志（2026-09-07，白屏排查取证）
 

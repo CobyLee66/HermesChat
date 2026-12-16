@@ -194,6 +194,49 @@ describe('sessions.refresh 断线容忍', () => {
   });
 });
 
+describe('sessions.create 新会话列表可见性', () => {
+  beforeEach(() => {
+    resetStores();
+    useConnectionStore.setState({state: 'ready'});
+    useSessionsStore.setState({byProfile: {main: [row('old')]}});
+  });
+
+  it('create 成功后立即插入持久 id 并去重，stale 留给后续权威刷新', async () => {
+    mockCall.mockImplementation(async (method: string) => {
+      if (method === 'session.create') {
+        return {
+          session_id: 'live1',
+          stored_session_id: 'stored1',
+          message_count: 0,
+          messages: [],
+          info: {model: 'model-x'},
+        };
+      }
+      throw new Error(`unexpected rpc: ${method}`);
+    });
+
+    await useSessionsStore.getState().create('main');
+    await useSessionsStore.getState().create('main');
+
+    const state = useSessionsStore.getState();
+    const rows = state.byProfile.main;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      id: 'stored1',
+      title: '新会话',
+      preview: '',
+      message_count: 0,
+      source: 'gui',
+    });
+    expect(rows[0].started_at).toBeGreaterThan(0);
+    expect(rows[0].last_active).toBe(rows[0].started_at);
+    expect(rows[1].id).toBe('old');
+    expect(rows.filter(r => r.id === 'stored1')).toHaveLength(1);
+    expect(state.stale).toBe(true);
+    expect(state.nsMap).toBeNull();
+  });
+});
+
 describe('openSessionFlow 连接类错误重试（1006 自愈）', () => {
   beforeEach(() => {
     resetStores();

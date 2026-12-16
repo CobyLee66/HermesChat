@@ -631,8 +631,8 @@ describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () 
       session_id: 'stored1',
       text: 'hello',
       submission_id: expect.any(String),
-      attachments: [],
     });
+    expect(calls[0].params).not.toHaveProperty('attachments');
   });
 
   it('显式附件模式：detach 只改本地清单，submit 携带剩余图片并消费', async () => {
@@ -667,7 +667,7 @@ describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () 
       attachments: [{path: '/images/b.png', mime: 'image/png'}],
     });
     await protocol.call('prompt.submit', {session_id: 'stored1', text: '下一条'}, next);
-    expect(calls.at(-1)?.params).toMatchObject({attachments: []});
+    expect(calls.at(-1)?.params).not.toHaveProperty('attachments');
   });
 });
 

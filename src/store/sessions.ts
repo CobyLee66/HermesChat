@@ -16,6 +16,7 @@ import {create} from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {getRpc} from '../rpc/runtime';
+import {t} from '../i18n';
 import type {
   SessionCreateResult,
   SessionListRow,
@@ -256,7 +257,28 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
       cols: 100,
       title: title ?? '',
     });
-    set({stale: true});
+    const id = result.stored_session_id || result.session_id;
+    const startedAt =
+      typeof result.info.started_at === 'number' ? result.info.started_at : Date.now() / 1000;
+    const createdRow: SessionListRow = {
+      id,
+      title: result.info.title || title || t('session.newTitle'),
+      preview: '',
+      started_at: startedAt,
+      last_active: startedAt,
+      message_count: result.message_count ?? 0,
+      source: typeof result.info.source === 'string' ? result.info.source : 'gui',
+    };
+    set(s => ({
+      // canonical 没有 sessions.changed 广播；先在本地插入并去重，
+      // 让新建空会话也能立刻重进，stale 留给下次权威刷新。
+      byProfile: {
+        ...s.byProfile,
+        [profile]: [createdRow, ...(s.byProfile[profile] ?? []).filter(r => r.id !== id)],
+      },
+      stale: true,
+      nsMap: null,
+    }));
     return result;
   },
 
