@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-19
+
 ### Fixed
 
 - Assistant messages now render TeX math written as `$...$`, `$$...$$`,
@@ -382,7 +384,8 @@ of this release: the APK is signed with the public debug keystore, desktop
 packages are unsigned, and LAN tunnel/direct traffic is plaintext HTTP/WS by
 design.
 
-[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/CobyLee66/HermesChat/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/CobyLee66/HermesChat/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/CobyLee66/HermesChat/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/CobyLee66/HermesChat/compare/v0.2.6...v0.2.7
