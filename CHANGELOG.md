@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Canonical session lists now merge the gateway's live feed with the stored history, so an in-flight session stays visible and openable after leaving it or restarting the app instead of disappearing until the turn finishes.
+
 ## [0.2.8] - 2026-12-16
 
 ### Changed

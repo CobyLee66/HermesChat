@@ -319,6 +319,11 @@ export interface SessionListRow {
    * 「最近消息」排序档与行时间展示用；缺失时回退 started_at。
    */
   last_active?: number;
+  /**
+   * canonical live feed 行的运行态标记（stored 行没有/为 false）：
+   * 合并且未出现在 stored 列表里的进行中会话靠它保留「仍在执行」信息。
+   */
+  running?: boolean;
 }
 
 // ─── 附件 / profile 编辑 RPC 结果 ──────────────────────────────

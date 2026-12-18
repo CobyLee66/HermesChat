@@ -1,5 +1,6 @@
 import {
   CanonicalSessionProtocol,
+  mergeCanonicalSessionListRows,
   usageFromCanonicalStats,
   type RpcCaller,
 } from '../src/rpc/canonicalProtocol';
@@ -671,6 +672,159 @@ describe('CanonicalSessionProtocol 用量、改名、删除与模型设置', () 
   });
 });
 
+describe('canonical session.list 合并 live 与 stored', () => {
+  it('stored 只列已结束会话：live 里的执行中会话合并到最前并补齐 preview', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call => {
+      if (call.params?.scope === 'stored') {
+        return {
+          sessions: [
+            {
+              id: 'old',
+              session_id: 'old',
+              title: '旧会话',
+              preview: '旧预览',
+              source: 'tui',
+              started_at: 10,
+              message_count: 2,
+            },
+          ],
+          scope: 'stored',
+        };
+      }
+      return {
+        sessions: [
+          {
+            id: 'running',
+            session_id: 'running',
+            title: '执行中',
+            source: 'gui',
+            started_at: 90,
+            message_count: 0,
+            running: true,
+          },
+        ],
+        scope: 'live',
+      };
+    });
+
+    const result = await protocol.call<{
+      sessions: SessionListRow[];
+      scope: string;
+    }>(
+      'session.list',
+      {profile: 'main', limit: 100, scope: 'stored'},
+      next,
+    );
+
+    expect(calls.map(call => call.params?.scope)).toEqual(['stored', 'live']);
+    expect(calls[1].params).toEqual({
+      profile: 'main',
+      limit: 100,
+      scope: 'live',
+    });
+    expect(result.scope).toBe('stored');
+    expect(result.sessions.map(row => row.id)).toEqual(['running', 'old']);
+    expect(result.sessions[0]).toMatchObject({
+      id: 'running',
+      title: '执行中',
+      preview: '',
+      started_at: 90,
+      message_count: 0,
+      source: 'gui',
+      running: true,
+    });
+    expect(result.sessions[1]).toMatchObject({id: 'old', preview: '旧预览'});
+  });
+
+  it('同 id 同时在两边出现时只保留一行：live 的 running + stored 的 preview', () => {
+    const merged = mergeCanonicalSessionListRows(
+      [
+        {
+          id: 'same',
+          session_id: 'same',
+          title: '同一会话',
+          preview: '旧预览',
+          source: 'tui',
+          started_at: 10,
+          message_count: 4,
+          running: false,
+        },
+      ],
+      [
+        {
+          id: 'same',
+          session_id: 'same',
+          title: '同一会话',
+          source: 'tui',
+          started_at: 10,
+          message_count: 4,
+          running: true,
+        },
+      ],
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({
+      id: 'same',
+      preview: '旧预览',
+      running: true,
+    });
+  });
+
+  it('live 查询失败时仍返回 stored 历史（不因新查询拖垮列表）', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next} = mockNext(call => {
+      if (call.params?.scope === 'stored') {
+        return {
+          sessions: [
+            {
+              id: 'old',
+              session_id: 'old',
+              title: '旧会话',
+              source: 'tui',
+              started_at: 10,
+              message_count: 2,
+            },
+          ],
+          scope: 'stored',
+        };
+      }
+      throw new Error('invalid_params');
+    });
+
+    const result = await protocol.call<{sessions: SessionListRow[]}>(
+      'session.list',
+      {profile: 'main', limit: 100, scope: 'stored'},
+      next,
+    );
+    expect(result.sessions.map(row => row.id)).toEqual(['old']);
+  });
+
+  it('stored 的 query/cursor 不传给 live，其他 scope 原样直通', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call =>
+      call.params?.scope === 'live'
+        ? {sessions: [], scope: 'live'}
+        : {sessions: [], scope: 'stored', next_cursor: 'cur'},
+    );
+    await protocol.call(
+      'session.list',
+      {profile: 'main', scope: 'stored', query: 'needle', cursor: 'cur'},
+      next,
+    );
+    expect(calls[1].params).toEqual({profile: 'main', scope: 'live'});
+    expect(calls[0].params).toMatchObject({query: 'needle', cursor: 'cur'});
+
+    calls.length = 0;
+    await protocol.call(
+      'session.list',
+      {profile: 'main', scope: 'live'},
+      next,
+    );
+    expect(calls).toHaveLength(1);
+  });
+});
+
 class FakeWebSocket {
   static OPEN = 1;
   static instances: FakeWebSocket[] = [];
@@ -862,6 +1016,69 @@ describe('RpcClient canonical 握手集成', () => {
     await expect(
       client.call('session.resume', {session_id: 'missing', profile: 'main'}),
     ).rejects.toMatchObject({code: 4007, message: 'not_found'});
+    client.disconnect();
+  });
+
+  it('canonical 列表刷新：stored 之外并入 live 的进行中会话（退出/重启后仍可见）', async () => {
+    const client = new RpcClient();
+    const pending = client.connect('ws://example.com/api/ws');
+    const ws = FakeWebSocket.instances[0];
+    FakeWebSocket.responses.push(
+      () => ({capabilities: [], session_create: {sources: ['gui'], parameters: []}}),
+      () => ({
+        sessions: [
+          {
+            id: 'old',
+            session_id: 'old',
+            title: '旧会话',
+            source: 'tui',
+            started_at: 10,
+            message_count: 3,
+          },
+        ],
+        scope: 'stored',
+      }),
+      () => ({
+        sessions: [
+          {
+            id: 'running',
+            session_id: 'running',
+            title: '执行中',
+            source: 'gui',
+            started_at: 90,
+            message_count: 1,
+            running: true,
+          },
+        ],
+        scope: 'live',
+      }),
+    );
+    ws.ready(true);
+    await pending;
+    setRpc(client);
+    useConnectionStore.setState({state: 'ready'});
+    _resetChatAggregators();
+    useChatStore.setState({bySession: {}});
+    useSessionsStore.setState({
+      byProfile: {},
+      loading: false,
+      error: null,
+      stale: false,
+      nsMap: null,
+    });
+
+    await useSessionsStore.getState().refresh('main', true);
+
+    const rows = useSessionsStore.getState().byProfile.main;
+    expect(rows.map(row => row.id)).toEqual(['running', 'old']);
+    expect(rows[0]).toMatchObject({
+      id: 'running',
+      title: '执行中',
+      preview: '',
+      running: true,
+    });
+    const lists = ws.sent.filter(request => request.method === 'session.list');
+    expect(lists.map(request => request.params?.scope)).toEqual(['stored', 'live']);
     client.disconnect();
   });
 

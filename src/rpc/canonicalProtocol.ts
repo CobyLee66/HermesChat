@@ -4,6 +4,7 @@ import type {
   GatewayEventFrame,
   ProjectedMessage,
   SessionInfoPayload,
+  SessionListRow,
   SessionResumeResult,
   UsageInfo,
 } from './types';
@@ -44,6 +45,96 @@ function withProfile(params: Params, profile: unknown): Params {
   return typeof profile === 'string' && profile && profile !== 'default'
     ? {...params, profile}
     : params;
+}
+
+/**
+ * 会话列表行的去重身份：canonical 行同时带 `id` 与 `session_id`，压缩链下
+ * `id` 可能是链首行而 `session_id` 才是当前 tip。live 与 stored 用 session_id
+ * 对齐，缺省再退回 id。
+ */
+function sessionListIdentity(row: Params): string {
+  if (typeof row.session_id === 'string' && row.session_id) {
+    return row.session_id;
+  }
+  return typeof row.id === 'string' ? row.id : '';
+}
+
+/** live feed 行没有 `preview`（也不保证字段类型），补齐业务层 SessionListRow 的必填投影。 */
+function normalizeLiveSessionRow(row: Params, identity: string): SessionListRow {
+  return {
+    ...(row as unknown as SessionListRow),
+    id: typeof row.id === 'string' && row.id ? row.id : identity,
+    title: typeof row.title === 'string' ? row.title : '',
+    preview: typeof row.preview === 'string' ? row.preview : '',
+    started_at: numberField(row.started_at) ?? 0,
+    message_count: numberField(row.message_count) ?? 0,
+    source: typeof row.source === 'string' ? row.source : '',
+  };
+}
+
+/**
+ * canonical `session.list` 的 stored scope 只列「已结束且无人查看」的会话；
+ * 正在执行（或仍被订阅）的会话只在 live feed 里（Hermes 1.0.x
+ * `gateway/session_listing.py::stored_picker_sessions` 的 `_closed_local_session`
+ * 过滤）。只查 stored 的后果是：用户退出当前会话/重启 App 后，执行中的会话
+ * 从列表消失，直到本轮结束才重新出现。
+ *
+ * 合并顺序：live 行在前（当前活跃，live feed 本身按 started_at 降序），
+ * 其后的 stored 行保持服务端「最近活跃」顺序（D033 依赖原序）。同 id 时
+ * 保留 stored 行字段（preview/id 等），只把 running 等 live 状态覆盖过来。
+ */
+export function mergeCanonicalSessionListRows(
+  stored: Params[],
+  live: Params[],
+): SessionListRow[] {
+  const storedByIdentity = new Map<string, Params>();
+  for (const row of stored) {
+    if (!row || typeof row !== 'object') {
+      continue;
+    }
+    const identity = sessionListIdentity(row);
+    if (identity && !storedByIdentity.has(identity)) {
+      storedByIdentity.set(identity, row);
+    }
+  }
+  const seen = new Set<string>();
+  const merged: SessionListRow[] = [];
+  for (const raw of live) {
+    if (!raw || typeof raw !== 'object') {
+      continue;
+    }
+    const identity = sessionListIdentity(raw);
+    if (!identity || seen.has(identity)) {
+      continue;
+    }
+    seen.add(identity);
+    const storedRow = storedByIdentity.get(identity);
+    merged.push(
+      normalizeLiveSessionRow(
+        storedRow
+          ? {
+              ...raw,
+              ...storedRow,
+              running:
+                typeof raw.running === 'boolean' ? raw.running : storedRow.running,
+            }
+          : raw,
+        identity,
+      ),
+    );
+  }
+  for (const raw of stored) {
+    if (!raw || typeof raw !== 'object') {
+      continue;
+    }
+    const identity = sessionListIdentity(raw);
+    if (!identity || seen.has(identity)) {
+      continue;
+    }
+    seen.add(identity);
+    merged.push(raw as unknown as SessionListRow);
+  }
+  return merged;
 }
 
 /** canonical session.stats → 旧 session.usage 的顶栏投影。 */
@@ -308,6 +399,28 @@ export class CanonicalSessionProtocol {
   async call<T = unknown>(method: string, params: Params = {}, next: RpcCaller): Promise<T> {
     const sid = typeof params.session_id === 'string' ? params.session_id : '';
     const profile = this.routeProfile(sid, params.profile);
+
+    if (method === 'session.list' && params.scope === 'stored') {
+      // canonical 的 stored 列表不含仍 live 的会话（见 mergeCanonicalSessionListRows
+      // 注释）；历史 + live 一并取回合并，live 查询失败时仍保住 stored 历史。
+      const liveParams: Params = {...params, scope: 'live'};
+      // query/cursor 是 stored 专属（live 会 invalid_params），去掉后再查 live。
+      delete liveParams.query;
+      delete liveParams.cursor;
+      const [stored, live] = await Promise.all([
+        next<Params>('session.list', params),
+        next<Params>('session.list', liveParams).catch(() => null),
+      ]);
+      const storedRows = Array.isArray(stored?.sessions)
+        ? (stored.sessions as Params[])
+        : [];
+      const liveRows =
+        live && Array.isArray(live.sessions) ? (live.sessions as Params[]) : [];
+      return {
+        ...stored,
+        sessions: mergeCanonicalSessionListRows(storedRows, liveRows),
+      } as T;
+    }
 
     if (method === 'session.create') {
       const input = {...params};
