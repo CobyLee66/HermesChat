@@ -199,7 +199,7 @@ export function foreignHostsOf(
  *   属于任何现存 profile（已删除的 profile 等）的行保留；
  * - 按 id 去重（own 优先）。
  *
- * 排序（会话列表「最近消息」档的口径）：`session.list` 服务端已按
+ * 排序（会话列表「最近活跃」档的口径）：`session.list` 服务端已按
  * last_active 降序返回（order_by_last_active 写死，压缩链感知），但投影
  * 不含该值——单库行（无 foreign）直接保持服务端返回序，最准；有 foreign
  * 时两个库各自有序但无法互比，用扫描所得的活跃时间（lastActiveById，

@@ -32,6 +32,10 @@ import {
   sourceBelongsToCategory,
   type SessionFilterCategory,
 } from '../utils/sessionSources';
+import {
+  sessionFilterFor,
+  sessionSortModeFor,
+} from '../utils/sessionListPrefs';
 import {sortSessionRows, type SessionSortMode} from '../utils/sessionSort';
 import type {SessionListRow} from '../rpc/types';
 import {deleteSessionFlow, openSessionFlow, type OpenedSession} from './sessionFlows';
@@ -68,7 +72,9 @@ const FILTER_OPTIONS: {
 
 const SORT_OPTIONS: {key: SessionSortMode; labelKey: MessageKey}[] = [
   {key: 'recent', labelKey: 'session.sortRecent'},
+  {key: 'oldestActive', labelKey: 'session.sortOldestActive'},
   {key: 'created', labelKey: 'session.sortCreated'},
+  {key: 'oldestCreated', labelKey: 'session.sortOldestCreated'},
 ];
 
 /** 顶部打开中的下拉（同时只开一个） */
@@ -162,9 +168,14 @@ export function SessionListPanel({
   const loadError = useSessionsStore(s => s.error);
   const connState = useConnectionStore(s => s.state);
   const refresh = useSessionsStore(s => s.refresh);
-  const sortMode = useSessionsStore(s => s.sortMode);
+  const sortMode = useSessionsStore(s =>
+    sessionSortModeFor(profile, s.sortModeByProfile, s.legacySortMode),
+  );
+  const filter = useSessionsStore(s =>
+    sessionFilterFor(profile, s.filterByProfile),
+  );
   const setSortMode = useSessionsStore(s => s.setSortMode);
-  const [filter, setFilter] = useState<SessionFilterCategory>('all');
+  const setFilter = useSessionsStore(s => s.setFilter);
   const [menuOpen, setMenuOpen] = useState<OpenMenu>(null);
   // 会话搜索栏（与下拉菜单互斥展开；关闭即清空关键词）
   const [searchOpen, setSearchOpen] = useState(false);
@@ -333,7 +344,7 @@ export function SessionListPanel({
             item={item}
             avatarName={nicknameText}
             avatarUri={avatarUri}
-            showActivityTime={sortMode === 'recent'}
+            showActivityTime={sortMode === 'recent' || sortMode === 'oldestActive'}
             onOpen={openSession}
             onDelete={onDelete}
             onRowContextMenu={onRowContextMenu}
@@ -360,7 +371,7 @@ export function SessionListPanel({
                     label={t(f.labelKey)}
                     selected={filter === f.key}
                     onPick={() => {
-                      setFilter(f.key);
+                      setFilter(profile, f.key);
                       setMenuOpen(null);
                     }}
                   />
@@ -371,7 +382,7 @@ export function SessionListPanel({
                     label={t(o.labelKey)}
                     selected={sortMode === o.key}
                     onPick={() => {
-                      setSortMode(o.key);
+                      setSortMode(profile, o.key);
                       setMenuOpen(null);
                     }}
                   />
@@ -396,7 +407,7 @@ function SessionRow({
   item: SessionListRow;
   avatarName: string;
   avatarUri?: string;
-  /** 「最近消息」档展示行活跃时间（缺失回退创建时间）；创建时间档展示 started_at */
+  /** 活跃类档位展示行活跃时间（缺失回退创建时间）；创建类档位展示 started_at */
   showActivityTime: boolean;
   onOpen: (row: SessionListRow) => void;
   onDelete: (sessionId: string, title: string) => void;

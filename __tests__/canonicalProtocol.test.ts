@@ -718,10 +718,12 @@ describe('canonical session.list 合并 live 与 stored', () => {
     );
 
     expect(calls.map(call => call.params?.scope)).toEqual(['stored', 'live']);
+    expect(calls[0].params).toMatchObject({picker: true});
     expect(calls[1].params).toEqual({
       profile: 'main',
       limit: 100,
       scope: 'live',
+      picker: true,
     });
     expect(result.scope).toBe('stored');
     expect(result.sessions.map(row => row.id)).toEqual(['running', 'old']);
@@ -735,6 +737,53 @@ describe('canonical session.list 合并 live 与 stored', () => {
       running: true,
     });
     expect(result.sessions[1]).toMatchObject({id: 'old', preview: '旧预览'});
+  });
+
+  it('picker 的 last_active_at 映射为 last_active，并按活跃时间而非创建时间排序', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next} = mockNext(call =>
+      call.params?.scope === 'stored'
+        ? {
+            sessions: [
+              {
+                id: 'older-activity',
+                session_id: 'older-activity',
+                title: '新创建但久未活动',
+                source: 'tui',
+                started_at: 500,
+                last_active_at: 100,
+                message_count: 1,
+              },
+            ],
+            scope: 'stored',
+          }
+        : {
+            sessions: [
+              {
+                id: 'newer-activity',
+                session_id: 'newer-activity',
+                title: '老创建但刚活跃',
+                source: 'gui',
+                started_at: 100,
+                last_active_at: 300,
+                message_count: 1,
+                running: true,
+              },
+            ],
+            scope: 'live',
+          },
+    );
+    const result = await protocol.call<{sessions: SessionListRow[]}>(
+      'session.list',
+      {profile: 'main', limit: 100, scope: 'stored'},
+      next,
+    );
+    expect(result.sessions.map(row => row.id)).toEqual([
+      'newer-activity',
+      'older-activity',
+    ]);
+    expect(result.sessions[0]).toMatchObject({last_active: 300});
+    expect(result.sessions[1]).toMatchObject({last_active: 100});
   });
 
   it('同 id 同时在两边出现时只保留一行：live 的 running + stored 的 preview', () => {
@@ -812,7 +861,11 @@ describe('canonical session.list 合并 live 与 stored', () => {
       {profile: 'main', scope: 'stored', query: 'needle', cursor: 'cur'},
       next,
     );
-    expect(calls[1].params).toEqual({profile: 'main', scope: 'live'});
+    expect(calls[1].params).toEqual({
+      profile: 'main',
+      scope: 'live',
+      picker: true,
+    });
     expect(calls[0].params).toMatchObject({query: 'needle', cursor: 'cur'});
 
     calls.length = 0;

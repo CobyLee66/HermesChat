@@ -315,8 +315,8 @@ export interface SessionListRow {
   hostProfile?: string;
   /**
    * 行活跃时间（last_activity_at 与最新消息时间的较新者，兜底 started_at）：
-   * 客户端 exec 扫描补齐（RPC 投影无此字段，见 src/ssh/namespaceMap.ts），
-   * 「最近消息」排序档与行时间展示用；缺失时回退 started_at。
+   * 客户端 exec 扫描（见 src/ssh/namespaceMap.ts）或 canonical picker 的
+   * last_active_at 映射补齐；「最近活跃/最远活跃」档与行时间展示用，缺失回退 started_at。
    */
   last_active?: number;
   /**

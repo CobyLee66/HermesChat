@@ -72,6 +72,19 @@ function normalizeLiveSessionRow(row: Params, identity: string): SessionListRow 
   };
 }
 
+/** canonical picker 字段 `last_active_at` → 业务层沿用的 `last_active`。 */
+function withCanonicalActivity(row: Params): Params {
+  if (typeof row.last_active === 'number' || row.last_active_at === undefined) {
+    return row;
+  }
+  const lastActive = numberField(row.last_active_at);
+  return lastActive === undefined ? row : {...row, last_active: lastActive};
+}
+
+function canonicalActivity(row: SessionListRow): number {
+  return numberField(row.last_active) ?? numberField(row.started_at) ?? 0;
+}
+
 /**
  * canonical `session.list` 的 stored scope 只列「已结束且无人查看」的会话；
  * 正在执行（或仍被订阅）的会话只在 live feed 里（Hermes 1.0.x
@@ -79,9 +92,10 @@ function normalizeLiveSessionRow(row: Params, identity: string): SessionListRow 
  * 过滤）。只查 stored 的后果是：用户退出当前会话/重启 App 后，执行中的会话
  * 从列表消失，直到本轮结束才重新出现。
  *
- * 合并顺序：live 行在前（当前活跃，live feed 本身按 started_at 降序），
- * 其后的 stored 行保持服务端「最近活跃」顺序（D033 依赖原序）。同 id 时
+ * 合并后按活跃时间降序（list 请求带 `picker:true`，`last_active_at` 映射到
+ * `last_active`；缺失回退 started_at）；时间相同由 live 行保留在前。同 id 时
  * 保留 stored 行字段（preview/id 等），只把 running 等 live 状态覆盖过来。
+ * 旧 standalone gateway 不走本适配层，其列表序仍以服务端返回序为准（D033）。
  */
 export function mergeCanonicalSessionListRows(
   stored: Params[],
@@ -111,14 +125,16 @@ export function mergeCanonicalSessionListRows(
     const storedRow = storedByIdentity.get(identity);
     merged.push(
       normalizeLiveSessionRow(
-        storedRow
-          ? {
-              ...raw,
-              ...storedRow,
-              running:
-                typeof raw.running === 'boolean' ? raw.running : storedRow.running,
-            }
-          : raw,
+        withCanonicalActivity(
+          storedRow
+            ? {
+                ...raw,
+                ...storedRow,
+                running:
+                  typeof raw.running === 'boolean' ? raw.running : storedRow.running,
+              }
+            : raw,
+        ),
         identity,
       ),
     );
@@ -132,9 +148,9 @@ export function mergeCanonicalSessionListRows(
       continue;
     }
     seen.add(identity);
-    merged.push(raw as unknown as SessionListRow);
+    merged.push(withCanonicalActivity(raw) as unknown as SessionListRow);
   }
-  return merged;
+  return merged.sort((a, b) => canonicalActivity(b) - canonicalActivity(a));
 }
 
 /** canonical session.stats → 旧 session.usage 的顶栏投影。 */
@@ -403,12 +419,14 @@ export class CanonicalSessionProtocol {
     if (method === 'session.list' && params.scope === 'stored') {
       // canonical 的 stored 列表不含仍 live 的会话（见 mergeCanonicalSessionListRows
       // 注释）；历史 + live 一并取回合并，live 查询失败时仍保住 stored 历史。
-      const liveParams: Params = {...params, scope: 'live'};
+      // picker:true 为「最近活跃」排序补 last_active_at（业务层映射为 last_active）。
+      const storedParams: Params = {...params, picker: params.picker ?? true};
+      const liveParams: Params = {...storedParams, scope: 'live'};
       // query/cursor 是 stored 专属（live 会 invalid_params），去掉后再查 live。
       delete liveParams.query;
       delete liveParams.cursor;
       const [stored, live] = await Promise.all([
-        next<Params>('session.list', params),
+        next<Params>('session.list', storedParams),
         next<Params>('session.list', liveParams).catch(() => null),
       ]);
       const storedRows = Array.isArray(stored?.sessions)

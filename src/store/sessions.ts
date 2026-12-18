@@ -31,10 +31,13 @@ import {
   type NamespaceMap,
 } from '../ssh/namespaceMap';
 import {
-  SESSION_SORT_STORAGE_KEY,
-  isSessionSortMode,
-  type SessionSortMode,
-} from '../utils/sessionSort';
+  LEGACY_SESSION_SORT_STORAGE_KEY,
+  SESSION_LIST_PREFS_STORAGE_KEY,
+  parseSessionListPrefs,
+  serializeSessionListPrefs,
+} from '../utils/sessionListPrefs';
+import type {SessionFilterCategory} from '../utils/sessionSources';
+import {isSessionSortMode, type SessionSortMode} from '../utils/sessionSort';
 import {useChatStore} from './chat';
 import {useDraftStore} from './drafts';
 import {useProfilesStore} from './profiles';
@@ -43,7 +46,8 @@ import {useQueuedPromptsStore} from './queuedPrompts';
 interface SessionsStore {
   /**
    * profile name → 会话列表（最近活跃序：服务端 last_active 降序 + 跨库
-   * 交错，见 projectProfileSessions；「创建时间」排序档由 UI 侧派生）。
+   * 交错，见 projectProfileSessions；「最远活跃 / 最近创建 / 最早创建」
+   * 排序档由 UI 侧 sortSessionRows 派生）。
    */
   byProfile: Record<string, SessionListRow[]>;
   loading: boolean;
@@ -52,8 +56,12 @@ interface SessionsStore {
   stale: boolean;
   /** multiplex 归属映射（null = 待构建；EMPTY = 已降级） */
   nsMap: NamespaceMap | null;
-  /** 会话列表排序档位（持久化，三端共用） */
-  sortMode: SessionSortMode;
+  /** profile → 该 profile 上次选择的排序档位（持久化，三端共用） */
+  sortModeByProfile: Record<string, SessionSortMode>;
+  /** profile → 该 profile 上次选择的筛选类别（持久化，三端共用） */
+  filterByProfile: Record<string, SessionFilterCategory>;
+  /** 旧版全局排序偏好（只作升级兜底；新写入不再改它） */
+  legacySortMode: SessionSortMode | null;
 
   markStale(): void;
   /**
@@ -64,10 +72,12 @@ interface SessionsStore {
   refresh(profile: string, force?: boolean): Promise<void>;
   /** 构建（或复用）sessionId → 归属 profile 映射；exec 不可用 → 空映射。 */
   ensureNamespaceMap(force?: boolean): Promise<NamespaceMap>;
-  /** 切换排序档位并持久化（失败静默——纯 UI 偏好） */
-  setSortMode(mode: SessionSortMode): void;
-  /** 启动时恢复持久化的排序档位（App.tsx 调一次，避免列表首帧闪默认档） */
-  loadSortModePreference(): Promise<void>;
+  /** 切换该 profile 的排序档位并持久化（失败静默——纯 UI 偏好） */
+  setSortMode(profile: string, mode: SessionSortMode): void;
+  /** 切换该 profile 的筛选类别并持久化（失败静默——纯 UI 偏好） */
+  setFilter(profile: string, filter: SessionFilterCategory): void;
+  /** 启动时恢复按 profile 持久化的筛选/排序偏好（App.tsx 调一次，避免首帧闪默认档） */
+  loadSessionListPreferences(): Promise<void>;
   create(profile: string, title?: string): Promise<SessionCreateResult>;
   resume(profile: string, sessionId: string): Promise<SessionResumeResult>;
   /**
@@ -80,6 +90,19 @@ interface SessionsStore {
 
 /** 同一次构建只跑一条 exec（并发 refresh 去重）。 */
 let nsMapInflight: Promise<NamespaceMap> | null = null;
+
+/** 写会话列表偏好（失败静默——纯 UI 偏好）。 */
+function writeSessionListPreferences(prefs: {
+  sort: Record<string, SessionSortMode>;
+  filter: Record<string, SessionFilterCategory>;
+}): void {
+  AsyncStorage.setItem(
+    SESSION_LIST_PREFS_STORAGE_KEY,
+    serializeSessionListPrefs(prefs),
+  ).catch(() => {
+    // 持久化失败不影响本次选择
+  });
+}
 
 /** connection store ↔ sessions store 环依赖：惰性 require（chat.ts 同款先例）。 */
 function waitReadyForRpc(): Promise<void> {
@@ -94,7 +117,9 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
   error: null,
   stale: false,
   nsMap: null,
-  sortMode: 'recent',
+  sortModeByProfile: {},
+  filterByProfile: {},
+  legacySortMode: null,
 
   markStale() {
     // 会话有变动：归属映射一并失效（新建/删除/改名都可能改变分布）
@@ -166,21 +191,41 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
     }
   },
 
-  setSortMode(mode) {
-    set({sortMode: mode});
-    AsyncStorage.setItem(SESSION_SORT_STORAGE_KEY, mode).catch(() => {
-      // 纯 UI 偏好，持久化失败静默
+  setSortMode(profile, mode) {
+    set(s => ({
+      sortModeByProfile: {...s.sortModeByProfile, [profile]: mode},
+    }));
+    const {sortModeByProfile, filterByProfile} = get();
+    writeSessionListPreferences({
+      sort: sortModeByProfile,
+      filter: filterByProfile,
     });
   },
 
-  async loadSortModePreference() {
+  setFilter(profile, filter) {
+    set(s => ({
+      filterByProfile: {...s.filterByProfile, [profile]: filter},
+    }));
+    const {sortModeByProfile, filterByProfile} = get();
+    writeSessionListPreferences({
+      sort: sortModeByProfile,
+      filter: filterByProfile,
+    });
+  },
+
+  async loadSessionListPreferences() {
     try {
-      const raw = await AsyncStorage.getItem(SESSION_SORT_STORAGE_KEY);
-      if (isSessionSortMode(raw)) {
-        set({sortMode: raw});
-      }
+      const raw = await AsyncStorage.getItem(SESSION_LIST_PREFS_STORAGE_KEY);
+      const prefs = parseSessionListPrefs(raw);
+      // v0.2.8 以前的全局排序偏好：仅当该 profile 没有新选择时兜底。
+      const legacy = await AsyncStorage.getItem(LEGACY_SESSION_SORT_STORAGE_KEY);
+      set({
+        sortModeByProfile: prefs.sort,
+        filterByProfile: prefs.filter,
+        legacySortMode: isSessionSortMode(legacy) ? legacy : null,
+      });
     } catch {
-      // 读不到就用默认档
+      // 读不到就用默认档（最近活跃 / 全部）
     }
   },
 

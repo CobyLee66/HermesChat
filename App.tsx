@@ -59,8 +59,8 @@ function App() {
   useEffect(() => {
     // 语言偏好恢复（首帧前尽量完成，避免已设语言闪回系统语言）
     loadLocalePreference();
-    // 排序档位持久化恢复（进会话列表前完成，避免首帧闪默认档）
-    useSessionsStore.getState().loadSortModePreference();
+    // 会话列表的按 profile 筛选/排序偏好恢复（进列表前完成，避免首帧闪默认档）
+    useSessionsStore.getState().loadSessionListPreferences();
     // 输入框草稿恢复（进会话前完成，避免已输入文本闪空）
     void useDraftStore.getState().loadPersisted();
     // 排队消息恢复 + 排水引擎装配（断线/杀进程/重进会话都不丢；连接就绪、

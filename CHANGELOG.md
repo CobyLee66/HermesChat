@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Session-list filter category and sort order are now remembered separately
+  for each profile.
+
+### Changed
+
+- Session-list sorting now offers four orders: most recent activity (the
+  default), least recent activity, newest creation and oldest creation.
+  Canonical list requests also ask for picker fields so activity sorting uses
+  the gateway's `last_active_at` value.
+
 ### Fixed
 
 - Canonical session lists now merge the gateway's live feed with the stored history, so an in-flight session stays visible and openable after leaving it or restarting the app instead of disappearing until the turn finishes.

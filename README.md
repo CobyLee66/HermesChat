@@ -40,7 +40,7 @@ Prefer building from source? See [Getting Started](#getting-started). All versio
 |---|---|
 | Connections | Multiple connection profiles (SSH tunnel / direct), card-based management, one-tap connect, optional auto-connect on launch |
 | Profiles | Avatar + nickname + model badge + status dot; edit nickname and avatar in-app (`profiles.configure` / `profiles.set_asset`) |
-| Sessions | Create / resume / rename / delete / restart; isolated per profile; search, category filter (Chats / Automation / All), two sort modes (recent activity / creation time) |
+| Sessions | Create / resume / rename / delete / restart; isolated per profile; search, category filter (Chats / Automation / All), four sort modes (most recent activity / least recent activity / newest creation / oldest creation), with filter and sort remembered per profile |
 | Chat | Streaming text, collapsible reasoning traces, tool-call cards (arguments + result + diff highlighting), errors, Markdown rendering including horizontally scrollable tables |
 | Interactions | Inline permission-approval buttons (once / session / always / deny), clarification cards (single choice / multi-select / batched), interrupt long-running turns |
 | Models | Bottom-sheet model picker (`model.options` + `config.set`); the header shows model · context usage · reasoning effort in real time |
@@ -188,7 +188,7 @@ Connects straight to an already-running gateway (`host` + `port`). If you leave 
 
 1. **Connect** — tap a profile card on the home screen. To auto-connect on launch, tap the "auto-connect" dot on a card (it is global: pick one, tap again to clear).
 2. **Pick a profile** — the profile list shows every agent; tap one to see its sessions. Tap the avatar or nickname to edit it.
-3. **Sessions** — "New session" in the top right starts a conversation; pull to refresh; two dropdowns on the toolbar control **filtering** (Chats / Automation / All) and **sorting** (recent activity / creation time); the search pill filters by title and preview; long-press or right-click a row to rename, delete, or find in chat.
+3. **Sessions** — "New session" in the top right starts a conversation; pull to refresh; two dropdowns on the toolbar control **filtering** (Chats / Automation / All) and **sorting** (most recent activity / least recent activity / newest creation / oldest creation); filter and sort choices are remembered per profile; the search pill filters by title and preview; long-press or right-click a row to rename, delete, or find in chat.
 4. **Chat** — type in the composer at the bottom. While a reply streams you can scroll up to read history (streaming content will not drag the viewport; scroll back to the bottom or send a message to resume following). The header shows "model · context usage · reasoning effort"; the ⋯ menu in the top right lets you switch models, rename or delete the session, find in chat, and hide tool and reasoning blocks.
 5. **Responding to prompts** — when the agent asks for permission or needs clarification, an inline card appears; just tap a button. There is no need to type commands.
 6. **Attachments** — the "＋" button offers photos, files (inserted as `@file:` references), and voice (recorded, then transcribed server-side via STT). Photos are compressed by default; check **Original image** beside the photo button to upload untouched bytes (up to 25 MB). Tap a chat image to view it full-screen. On desktop you can also paste images and drag files onto the window.

@@ -1,7 +1,7 @@
 /**
  * localeStore — 语言状态：跟随系统（auto）或手动指定，附持久化。
  * 持久化只存 mode；生效 locale = auto 时由系统语言解析，否则即 mode。
- * 持久化对（写后即存 + 启动恢复）循 sessions.ts sortMode 先例，key 沿用
+ * 持久化对（写后即存 + 启动恢复）循会话列表偏好先例，key 沿用
  * `hermes.<domain>.v1` 惯例。初始 locale 在建 store 时同步解析（首帧即正确语言）。
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -36,7 +36,7 @@ export const useLocaleStore = create<LocaleStore>(set => ({
   },
 }));
 
-/** 启动恢复语言偏好（App 挂载时调用，进首屏前完成，循 sortMode 恢复先例）。 */
+/** 启动恢复语言偏好（App 挂载时调用，进首屏前完成，循会话列表偏好恢复先例）。 */
 export async function loadLocalePreference(): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(LOCALE_STORAGE_KEY);

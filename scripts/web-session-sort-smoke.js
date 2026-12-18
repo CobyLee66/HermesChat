@@ -1,20 +1,21 @@
 /**
- * web-session-sort-smoke.js — 会话列表排序档位冒烟（Playwright，只读验证）。
+ * web-session-sort-smoke.js — 会话列表四档排序 + 偏好持久化冒烟（Playwright，只读验证）。
  *
  * 前置：`npx vite` 已运行（localhost:5188），本机 hermes 9119 可达。
  * 流程：
- *   1. 直连 9119 读 session.list{profile:'main'}（只读 RPC），按 App 同口径
- *      （聊天过滤 + 空标题/重名剔除）算出两档期望顺序：
- *      recent = 服务端返回序（服务端已按 last_active 降序），
- *      created = started_at 降序。
+ *   1. 直连 9119 读 session.list stored + live（只读 RPC，picker:true），按
+ *      App 同口径合并（去重 + last_active_at 降序）并做聊天过滤 + 空标题/重名剔除。
+ *      算出四档期望：最近活跃 / 最远活跃 / 最近创建 / 最早创建。
  *   2. 浏览器添加直连配置 → 连接 → 进 main 的会话列表。
- *   3. 默认档断言「最近消息」激活且行序 = recent 期望；
- *      点「创建时间」断言行序 = created 期望；localStorage 已落盘。
+ *   3. 默认「最近活跃」及四档切换逐一行序断言；筛选切到「聊天」；
+ *      localStorage 新 key hermes.sessionListPrefs.v1 已按 profile 落盘。
  *
  * 用法：node scripts/web-session-sort-smoke.js
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {chromium} = require('playwright-core');
 
 // Chromium 路径由 playwright-core 按自身版本自解析（勿硬编码版本目录）
@@ -45,9 +46,17 @@ const AUTOMATION_SOURCES = new Set([
 async function main() {
   // 1. 只读拉取 main 列表 + profile 昵称
   const home = await (await fetch(GATEWAY + '/')).text();
-  const token = home.match(/__HERMES_SESSION_TOKEN__\s*=\s*"([^"]+)"/)?.[1];
+  let token = home.match(/__HERMES_SESSION_TOKEN__\s*=\s*"([^"]+)"/)?.[1];
   if (!token) {
-    throw new Error('gateway 首页未找到 token');
+    // Hermes 1.0.4+ 首页不再内嵌 token：回退读 gateway 的 webapp/session-token 文件。
+    try {
+      token = fs
+        .readFileSync(path.join(os.homedir(), '.hermes', 'webapp', 'session-token'), 'utf8')
+        .trim();
+    } catch {}
+  }
+  if (!token) {
+    throw new Error('gateway 首页与 webapp/session-token 均未找到 token');
   }
   const ws = new WebSocket(`ws://127.0.0.1:9119/api/ws?token=${token}`);
   await new Promise((resolve, reject) => {
@@ -73,9 +82,29 @@ async function main() {
       ws.addEventListener('message', onMsg);
       ws.send(JSON.stringify({jsonrpc: '2.0', id, method, params}));
     });
-  const sessions = (await call('session.list', {profile: PROFILE, limit: 100}))?.sessions ?? [];
+  const storedSessions =
+    (await call('session.list', {profile: PROFILE, limit: 100, scope: 'stored', picker: true}))
+      ?.sessions ?? [];
+  let liveSessions = [];
+  try {
+    liveSessions =
+      (await call('session.list', {profile: PROFILE, limit: 100, scope: 'live', picker: true}))
+        ?.sessions ?? [];
+  } catch {}
   const profiles = (await call('profiles.list', {}))?.profiles ?? [];
   ws.close();
+
+  // 与 canonical 适配层同口径：stored 为底，live 补 running，按活跃时间降序。
+  const keyOf = s => s.session_id || s.id;
+  const mergedByKey = new Map();
+  for (const s of storedSessions) mergedByKey.set(keyOf(s), s);
+  for (const s of liveSessions) {
+    const k = keyOf(s);
+    const old = mergedByKey.get(k);
+    mergedByKey.set(k, old ? {...s, ...old, running: s.running} : s);
+  }
+  const activityOf = s => s.last_active_at ?? s.last_active ?? s.started_at ?? 0;
+  const sessions = [...mergedByKey.values()].sort((a, b) => activityOf(b) - activityOf(a));
 
   const pInfo = profiles.find(p => p.name === PROFILE);
   const nickname =
@@ -95,13 +124,17 @@ async function main() {
     throw new Error(`可用于断言的唯一标题行太少：${visible.length}`);
   }
   const recentTitles = visible.map(s => s.title);
+  const oldestActiveTitles = [...recentTitles].reverse();
   const createdTitles = [...visible]
     .sort((a, b) => (b.started_at || 0) - (a.started_at || 0))
     .map(s => s.title);
-  console.log(`[期望] recent 前3：${recentTitles.slice(0, 3).map(t => t.slice(0, 12))}`);
-  console.log(`[期望] created 前3：${createdTitles.slice(0, 3).map(t => t.slice(0, 12))}`);
+  const oldestCreatedTitles = [...visible]
+    .sort((a, b) => (a.started_at || 0) - (b.started_at || 0))
+    .map(s => s.title);
+  console.log(`[期望] 最近活跃 前3：${recentTitles.slice(0, 3).map(t => t.slice(0, 12))}`);
+  console.log(`[期望] 最近创建 前3：${createdTitles.slice(0, 3).map(t => t.slice(0, 12))}`);
   if (JSON.stringify(recentTitles) === JSON.stringify(createdTitles)) {
-    console.log('[警告] 两档期望顺序相同（数据巧合），断言力下降');
+    console.log('[警告] 活跃序与创建序相同（数据巧合），断言力下降');
   }
 
   // 2. 浏览器：添加直连配置并连接
@@ -132,7 +165,7 @@ async function main() {
 
   // 3. 进 main 的会话列表
   await page.locator(`[aria-label="打开 profile ${nickname}"]`).click();
-  await page.getByText('最近消息').waitFor({timeout: 10000});
+  await page.getByText('最近活跃').waitFor({timeout: 10000});
   await page.waitForTimeout(1200); // 等列表拉取渲染
 
   // 读 UI 行序：每个候选标题取其最内层文本元素的 y 坐标排序
@@ -152,56 +185,77 @@ async function main() {
     return ys.map(v => v.title);
   }
 
-  // 4. 默认档：行序 = 服务端最近活跃序（未点击过即默认档本身）
+  // 4. 默认档：四档菜单默认「最近活跃」= 活跃时间降序
   const uiRecent = await readUiOrder();
   if (JSON.stringify(uiRecent) !== JSON.stringify(recentTitles)) {
-    console.log('[实际 recent]', uiRecent.slice(0, 5));
-    throw new Error('默认档行序 ≠ 服务端最近活跃序');
+    console.log('[实际 最近活跃]', uiRecent.slice(0, 5));
+    throw new Error('默认档行序 ≠ 最近活跃序');
   }
   await page.screenshot({path: `${OUT}/web-session-sort-1-recent.png`});
-  console.log(`OK 默认「最近消息」档：${uiRecent.length} 行与期望一致`);
+  console.log(`OK 默认「最近活跃」档：${uiRecent.length} 行与期望一致`);
 
-  // 5. 排序下拉：点药丸开菜单 → 菜单内选「创建时间」
-  await page.getByText('最近消息', {exact: true}).click(); // 排序药丸（当前值）
-  await page.getByText('创建时间', {exact: true}).waitFor({timeout: 3000}); // 菜单展开
-  await page.screenshot({path: `${OUT}/web-session-sort-2b-menu-open.png`});
-  await page.getByText('创建时间', {exact: true}).click();
-  await page.waitForTimeout(600);
-  // 药丸标签切为创建时间；菜单应收起（创建时间只剩药丸一处）
-  const sortPillCount = await page.getByText('创建时间', {exact: true}).count();
-  if (sortPillCount !== 1) {
-    throw new Error(`选完菜单未收起：创建时间 出现 ${sortPillCount} 处`);
+  // 5. 排序下拉逐档切换：最远活跃 / 最近创建 / 最早创建 / 最近活跃
+  const sortModes = [
+    ['最远活跃', oldestActiveTitles],
+    ['最近创建', createdTitles],
+    ['最早创建', oldestCreatedTitles],
+    ['最近活跃', recentTitles],
+  ];
+  let currentSort = '最近活跃';
+  for (const [label, expected] of sortModes) {
+    await page.getByText(currentSort, {exact: true}).click(); // 排序药丸（当前值）
+    await page.getByText(label, {exact: true}).waitFor({timeout: 3000}); // 菜单展开
+    if (label === '最远活跃') {
+      await page.screenshot({path: `${OUT}/web-session-sort-2b-menu-open.png`});
+    }
+    await page.getByText(label, {exact: true}).last().click();
+    await page.waitForTimeout(600);
+    const pillCount = await page.getByText(label, {exact: true}).count();
+    if (pillCount !== 1) {
+      throw new Error(`选完菜单未收起：${label} 出现 ${pillCount} 处`);
+    }
+    const ui = await readUiOrder();
+    if (JSON.stringify(ui) !== JSON.stringify(expected)) {
+      console.log(`[实际 ${label}]`, ui.slice(0, 5));
+      throw new Error(`「${label}」档行序与期望不一致`);
+    }
+    if (label === '最近创建') {
+      await page.screenshot({path: `${OUT}/web-session-sort-2-created.png`});
+    }
+    console.log(`OK 「${label}」档：${ui.length} 行与期望一致`);
+    currentSort = label;
   }
-  const uiCreated = await readUiOrder();
-  if (JSON.stringify(uiCreated) !== JSON.stringify(createdTitles)) {
-    console.log('[实际 created]', uiCreated.slice(0, 5));
-    throw new Error('「创建时间」档行序 ≠ started_at 降序');
-  }
-  await page.screenshot({path: `${OUT}/web-session-sort-2-created.png`});
-  console.log(`OK 「创建时间」档：${uiCreated.length} 行与期望一致`);
 
-  // 5b. 筛选下拉：切「全部」再切回「聊天」（只验交互与药丸标签）
-  await page.getByText('聊天', {exact: true}).click(); // 筛选药丸
-  await page.getByText('自动化', {exact: true}).waitFor({timeout: 3000});
-  await page.getByText('全部', {exact: true}).click();
-  await page.waitForTimeout(400);
-  if ((await page.getByText('全部', {exact: true}).count()) !== 1) {
-    throw new Error('筛选下拉：选「全部」后菜单未收起');
-  }
-  await page.getByText('全部', {exact: true}).click();
+  // 5b. 筛选下拉：默认「全部」→ 切「聊天」
+  await page.getByText('全部', {exact: true}).click(); // 筛选药丸
   await page.getByText('聊天', {exact: true}).waitFor({timeout: 3000});
   await page.getByText('聊天', {exact: true}).click();
   await page.waitForTimeout(400);
-  console.log('OK 筛选下拉：全部 ↔ 聊天 切换正常');
-
-  // 6. 持久化落盘
-  const stored = await page.evaluate(() =>
-    localStorage.getItem('hermes.sessionSort.v1'),
-  );
-  if (stored !== 'created') {
-    throw new Error(`排序偏好未持久化：${stored}`);
+  if ((await page.getByText('聊天', {exact: true}).count()) !== 1) {
+    throw new Error('筛选下拉：选「聊天」后菜单未收起');
   }
-  console.log('OK 排序偏好已持久化：hermes.sessionSort.v1 = created');
+  console.log('OK 筛选下拉：全部 → 聊天');
+
+  // 6. 持久化落盘（per-profile 新 key）
+  const stored = await page.evaluate(() =>
+    localStorage.getItem('hermes.sessionListPrefs.v1'),
+  );
+  if (!stored) {
+    throw new Error('会话列表偏好未持久化：hermes.sessionListPrefs.v1 不存在');
+  }
+  let prefs;
+  try {
+    prefs = JSON.parse(stored);
+  } catch {
+    throw new Error(`会话列表偏好不是 JSON：${stored}`);
+  }
+  if (prefs.sort?.[PROFILE] !== 'oldestCreated') {
+    throw new Error(`排序偏好未按 profile 落盘：${stored}`);
+  }
+  if (prefs.filter?.[PROFILE] !== 'chats') {
+    throw new Error(`筛选偏好未按 profile 落盘：${stored}`);
+  }
+  console.log('OK 筛选/排序偏好已按 profile 持久化');
 
   // 7. 窄档（<900 单列）排版截图：同上下文缩窗口，配置/偏好已持久化
   await page.setViewportSize({width: 420, height: 800});

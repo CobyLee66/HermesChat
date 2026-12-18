@@ -33,6 +33,12 @@ const SOURCE_LABELS: Record<string, string> = {
   webhook: 'Webhook',
 };
 
+export function isSessionFilterCategory(
+  value: unknown,
+): value is SessionFilterCategory {
+  return value === 'chats' || value === 'automation' || value === 'all';
+}
+
 export function isAutomationSource(source: string): boolean {
   return AUTOMATION_SOURCES.has((source || '').trim().toLowerCase());
 }
