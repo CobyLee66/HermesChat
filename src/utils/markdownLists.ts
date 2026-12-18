@@ -29,6 +29,7 @@
 export function rewriteListMarkers(text: string): string {
   const lines = text.split('\n');
   let fence: '`' | '~' | null = null; // 当前围栏字符，null 表示不在围栏内
+  let mathBlockClose: '$$' | '\\]' | null = null;
 
   const out: {line: string; rewritten: boolean}[] = lines.map(line => {
     const open = line.match(/^\s*(`{3,}|~{3,})/);
@@ -44,6 +45,26 @@ export function rewriteListMarkers(text: string): string {
       return {line, rewritten: false};
     }
     if (fence) {
+      return {line, rewritten: false};
+    }
+    // 数学环境内的 - / + / 1. 是 TeX 运算符或下标内容，不是列表。
+    const trimmed = line.trim();
+    if (mathBlockClose) {
+      if (trimmed.endsWith(mathBlockClose)) {
+        mathBlockClose = null;
+      }
+      return {line, rewritten: false};
+    }
+    const mathOpen = trimmed.startsWith('$$')
+      ? {open: '$$', close: '$$' as const}
+      : trimmed.startsWith('\\[')
+        ? {open: '\\[', close: '\\]' as const}
+        : null;
+    if (mathOpen) {
+      const rest = trimmed.slice(mathOpen.open.length);
+      if (!rest.endsWith(mathOpen.close)) {
+        mathBlockClose = mathOpen.close;
+      }
       return {line, rewritten: false};
     }
     const r = rewriteLine(line);

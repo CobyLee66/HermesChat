@@ -67,6 +67,13 @@ describe('rewriteListMarkers 有序列表与边界', () => {
     expect(out).toBe('说明：\n```\n- 不要改我\n```\n• 外面改我');
   });
 
+  it('块级公式内部的运算符和数字行不改写', () => {
+    const src = '$$\n- a_i\n+ b_i\n1. x\n$$\n\\[\n- c_i\n\\]\n- 普通列表';
+    expect(rewriteListMarkers(src)).toBe(
+      '$$\n- a_i\n+ b_i\n1. x\n$$\n\\[\n- c_i\n\\]\n• 普通列表',
+    );
+  });
+
   it('引用内的列表改写后仍在引用内', () => {
     const out = rewriteListMarkers('> - 引用项');
     expect(out).toBe('> • 引用项');

@@ -115,6 +115,7 @@ function fixLine(line: string): string {
 export function fixCjkEmphasis(text: string): string {
   const lines = text.split('\n');
   let fence: '`' | '~' | null = null; // 当前围栏字符，null 表示不在围栏内
+  let mathBlockClose: '$$' | '\\]' | null = null;
 
   return lines
     .map(line => {
@@ -130,6 +131,26 @@ export function fixCjkEmphasis(text: string): string {
         return line;
       }
       if (fence) {
+        return line;
+      }
+      // 与代码围栏同理，星号在公式里由 MathJax 解释，不能做 CJK flank 修复。
+      const trimmed = line.trim();
+      if (mathBlockClose) {
+        if (trimmed.endsWith(mathBlockClose)) {
+          mathBlockClose = null;
+        }
+        return line;
+      }
+      const mathOpen = trimmed.startsWith('$$')
+        ? {open: '$$', close: '$$' as const}
+        : trimmed.startsWith('\\[')
+          ? {open: '\\[', close: '\\]' as const}
+          : null;
+      if (mathOpen) {
+        const rest = trimmed.slice(mathOpen.open.length);
+        if (!rest.endsWith(mathOpen.close)) {
+          mathBlockClose = mathOpen.close;
+        }
         return line;
       }
       return fixLine(line);

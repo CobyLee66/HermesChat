@@ -85,6 +85,11 @@ describe('fixCjkEmphasis 不误伤', () => {
     expect(out).not.toBe(src);
   });
 
+  it('块级公式内部的星号不插入零宽空格', () => {
+    const src = '$$\na**"x"\n$$\n\\[\nb**"y"\n\\]';
+    expect(fixCjkEmphasis(src)).toBe(src);
+  });
+
   it('未闭合的行内代码开符按字面量处理（后续星号仍修复）', () => {
     const out = fixCjkEmphasis('半个 `code 是**"x"**。');
     expect(md.renderInline(out)).toContain('<strong>');

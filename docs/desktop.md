@@ -83,6 +83,10 @@
 
 验证：jest 412（mdSourceMap 19 例：注入/切片/并集 + outermostRanges/isWholeBlockSelected）；web + 真实 Electron 冒烟均走 **mock-gateway `mdHistory` 确定性种子**（标题+段落+表格+列表；live 扫会话会逐个 `session.resume` 挂起 agent，副作用不可接受，2026-09-20 改造）——整选标题块得 `## …` 源码、**真实鼠标部分拖选** 3 字 → Cmd+C 得所选文本「发布清」、右键「复制选中内容」→ 所选文本、全选拖选 ≡ 右键整条源码交叉验证、纯文本无 # 语法、输入框复制不受拦截，脚本 `scripts/web-md-copy-smoke.js`、`scripts/desktop-md-copy-smoke.js`（均自起 mock + 构建产物，不打真实 gateway）。⚠ inverted 时间线 DOM 序与视觉相反：`.hm-md` 的 DOM 第一个才是最新气泡，冒烟取气泡用 `.first()` 或按块数选 richest，别用 `.last()`。手机端等价能力：长按弹层加「复制全部」按钮（`clipboard.ts`/`clipboard.native.ts` 平台变体，RN 0.87 核心已无 Clipboard，用 `@react-native-clipboard/clipboard`），真机已验证。
 
+### 8.9 TeX 数学公式与复制（2026-12-19，D073）
+
+助手消息的 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 由 `src/utils/markdownMath.ts` 统一解析并经 MathJax 转成离线 SVG；桌面/web 直接渲染 SVG，原生端用 `react-native-svg` 显示。块级 token 自定义 renderer 必须把 `token.map` 继续注入 `data-md-map`，否则 §8.8 的整块复制会丢失该公式的 Markdown 源码。公式容器另有视觉隐藏的 TeX 源码，保证「复制纯文本」不会得到空白；「复制 Markdown」和原生长按仍读原始消息，不含任何预处理产物。MathJax 的 `html` / `action` 扩展保持禁用，不能把模型输出中的 `\href` / `\class` 当作可执行 HTML。
+
 ## （以下为原设计文档）
 
 ## 1. 核心判断

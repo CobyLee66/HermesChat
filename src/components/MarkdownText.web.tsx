@@ -12,6 +12,7 @@ import MarkdownIt from 'markdown-it';
 import {Colors} from './theme';
 import {useT} from '../i18n';
 import {fixCjkEmphasis} from '../utils/cjkEmphasis';
+import {installMathParser} from '../utils/markdownMath';
 import {
   injectSrcMapRule,
   isWholeBlockSelected,
@@ -40,6 +41,7 @@ import {
  */
 
 const md = new MarkdownIt({linkify: true, breaks: false});
+installMathParser(md);
 injectSrcMapRule(md);
 
 // 表格外层包 .hm-md-table-wrap，超出宽度横向滚动
@@ -71,6 +73,13 @@ const CSS = `
 .hm-md th, .hm-md td { border: 1px solid #E5E6EB; padding: 5px 8px; min-width: 72px; white-space: nowrap; }
 .hm-md thead tr { background: #F7F8FA; }
 .hm-md img { max-width: 100%; }
+/* MathJax 矢量公式：块级居中，超宽公式就地横向滚动。 */
+.hm-md-math { position: relative; color: inherit; }
+.hm-md-math-inline { display: inline-block; max-width: 100%; overflow-x: auto; }
+.hm-md-math-block { display: block; overflow-x: auto; margin: 8px 0; text-align: center; }
+.hm-md-math-block > svg { display: inline-block; max-width: none; }
+.hm-md-math-eqno { float: right; margin-left: 8px; }
+.hm-md-math-source { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 /* 次要内容变体（思考/推理卡展开态）：小字号次要色，标题/代码同步缩一档 */
 .hm-md.hm-md-compact { font-size: 13px; line-height: 19px; color: #8A8F99; }
 .hm-md.hm-md-compact h1 { font-size: 17px; margin: 4px 0; } .hm-md.hm-md-compact h2 { font-size: 16px; margin: 4px 0; }

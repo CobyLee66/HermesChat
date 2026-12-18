@@ -1,11 +1,16 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Platform, ScrollView, ScrollViewInstance, StyleSheet, View} from 'react-native';
-import Markdown from 'react-native-markdown-display';
+import Markdown, {MarkdownIt as NativeMarkdownIt} from 'react-native-markdown-display';
 import {GestureDetector, usePanGesture} from 'react-native-gesture-handler';
 
 import {Colors} from './theme';
+import {MathFormula} from './MathFormula';
 import {rewriteListMarkers} from '../utils/markdownLists';
 import {fixCjkEmphasis} from '../utils/cjkEmphasis';
+import {installMathParser} from '../utils/markdownMath';
+
+const nativeMarkdown = NativeMarkdownIt({typographer: true});
+installMathParser(nativeMarkdown);
 
 interface Props {
   text: string;
@@ -172,8 +177,30 @@ export function MarkdownText({text, compact = false}: Props) {
           {children}
         </TableScroll>
       ),
+      // eslint-disable-next-line react/no-unstable-nested-components -- 与 table 相同，这是库要求的 render prop
+      math_inline: (node: {key: string; content: string}) => (
+        <MathFormula key={node.key} tex={node.content} display={false} compact={compact} />
+      ),
+      // eslint-disable-next-line react/no-unstable-nested-components -- 与 table 相同，这是库要求的 render prop
+      math_inline_double: (node: {key: string; content: string}) => (
+        <MathFormula key={node.key} tex={node.content} display={false} compact={compact} />
+      ),
+      // eslint-disable-next-line react/no-unstable-nested-components -- 与 table 相同，这是库要求的 render prop
+      math_block: (node: {key: string; content: string}) => (
+        <MathFormula key={node.key} tex={node.content} display compact={compact} />
+      ),
+      // eslint-disable-next-line react/no-unstable-nested-components -- 与 table 相同，这是库要求的 render prop
+      math_block_eqno: (node: {key: string; content: string; sourceInfo?: string}) => (
+        <MathFormula
+          key={node.key}
+          tex={node.content}
+          display
+          compact={compact}
+          equationNumber={node.sourceInfo}
+        />
+      ),
     }),
-    [width],
+    [compact, width],
   );
   return (
     <View
@@ -183,7 +210,7 @@ export function MarkdownText({text, compact = false}: Props) {
           setWidth(w);
         }
       }}>
-      <Markdown style={mdStyleOverride} rules={rules}>
+      <Markdown markdownit={nativeMarkdown} style={mdStyleOverride} rules={rules}>
         {content}
       </Markdown>
     </View>

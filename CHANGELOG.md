@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Assistant messages now render TeX math written as `$...$`, `$$...$$`,
+  `\(...\)` or `\[...\]` as vector formulas on mobile, desktop and Web, while
+  preserving currency text, code blocks and Markdown source copying.
+
 ## [0.2.9] - 2026-12-18
 
 ### Added
