@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Links in chat messages now open in a new browser tab on Web and in the system browser on Windows and macOS, without navigating away from the app.
+
 ## [0.2.10] - 2026-12-19
 
 ### Fixed

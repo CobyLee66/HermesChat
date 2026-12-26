@@ -77,6 +77,6 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   log: (level: string, msg: string) =>
     ipcRenderer.invoke('desktop:log', level, msg),
 
-  // 外部链接交给系统浏览器（about 页 GitHub 链接等）
+  // 外部链接交给系统浏览器（about 页与聊天消息链接等）
   openExternal: (url: string) => ipcRenderer.invoke('desktop:openExternal', url),
 });

@@ -24,7 +24,6 @@ import {
   Notification,
   powerSaveBlocker,
   session,
-  shell,
   type MenuItemConstructorOptions,
 } from 'electron';
 import * as crypto from 'node:crypto';
@@ -35,6 +34,10 @@ import * as path from 'node:path';
 import {Client, type ClientChannel, type ConnectConfig} from 'ssh2';
 
 import {dt} from './i18n';
+import {
+  installExternalLinkHandlers,
+  openExternalHttpUrl,
+} from './externalLinks';
 
 // ─── 窗口状态记忆 ───────────────────────────────────────────────
 
@@ -1062,14 +1065,9 @@ function registerDesktopIpc(): void {
 
   // 外部链接交给系统浏览器（about 页 GitHub 链接等）；只放行 http/https，
   // 防渲染层被注入后借自定义 scheme 调起系统能力
-  ipcMain.handle('desktop:openExternal', async (_e, url: string) => {
-    const target = String(url ?? '');
-    if (!/^https?:\/\//i.test(target)) {
-      return false;
-    }
-    await shell.openExternal(target);
-    return true;
-  });
+  ipcMain.handle('desktop:openExternal', (_e, url: string) =>
+    openExternalHttpUrl(String(url ?? '')),
+  );
 
   // 文件/图片选择（渲染层无原生对话框能力）
   ipcMain.handle(
@@ -1275,8 +1273,10 @@ function createWindow(port: number): void {
   win.webContents.on('did-finish-load', () => {
     appendLog('INFO', '页面加载完成');
   });
-  // 安全兜底：禁止 renderer 打开新窗口
-  win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  // 聊天消息等外链统一交给系统浏览器，App 窗口不创建也不离开当前页面
+  installExternalLinkHandlers(win, error =>
+    appendLog('ERROR', `打开外部链接失败：${String(error)}`),
+  );
   win.loadURL(`http://127.0.0.1:${port}/`).catch(() => {
     // 窗口关闭等场景的加载中断忽略
   });

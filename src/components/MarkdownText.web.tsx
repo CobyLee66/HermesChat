@@ -44,6 +44,16 @@ const md = new MarkdownIt({linkify: true, breaks: false});
 installMathParser(md);
 injectSrcMapRule(md);
 
+// 普通浏览器开新标签；Electron 主进程拦截新窗口并交给系统浏览器
+const defaultLinkOpen =
+  md.renderer.rules.link_open?.bind(md.renderer) ??
+  ((tokens, i, opts, _env, self) => self.renderToken(tokens, i, opts));
+md.renderer.rules.link_open = (tokens, i, opts, env, self) => {
+  tokens[i].attrSet('target', '_blank');
+  tokens[i].attrSet('rel', 'noopener noreferrer');
+  return defaultLinkOpen(tokens, i, opts, env, self);
+};
+
 // 表格外层包 .hm-md-table-wrap，超出宽度横向滚动
 const defaultTableOpen =
   md.renderer.rules.table_open?.bind(md.renderer) ??
