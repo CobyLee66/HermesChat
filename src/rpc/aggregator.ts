@@ -308,6 +308,26 @@ export class TimelineAggregator {
     this.lastStatus = null;
     this.lastThinkingHint = null;
     this.needsHistoryRefresh = false;
+    this.items = this.projectHistoryItems(messages);
+  }
+
+  /** 向上翻页：把更早的历史投影拼到现有时间线前面（不动流式尾部状态）。 */
+  prependHistory(messages: ProjectedMessage[]) {
+    if (!messages || messages.length === 0) {
+      return;
+    }
+    this.items = [...this.projectHistoryItems(messages), ...this.items];
+  }
+
+  /**
+   * 历史投影 → TimelineItem[]（局部数组一次组装，避免逐条 [...items, item]
+   * 在大历史上造成 O(N²) 拷贝；返回的数组与现有 items 无共享可变引用）。
+   */
+  private projectHistoryItems(messages: ProjectedMessage[]): TimelineItem[] {
+    const out: TimelineItem[] = [];
+    const push = (item: TimelineItem) => {
+      out.push(item);
+    };
     for (const m of messages) {
       if (!m || typeof m !== 'object') {
         continue;
@@ -326,7 +346,7 @@ export class TimelineAggregator {
           m.display_metadata,
         );
         if (marker) {
-          this.push({
+          push({
             kind: 'system',
             id: nextId('s'),
             eventKind: 'marker',
@@ -344,7 +364,7 @@ export class TimelineAggregator {
         ) {
           continue;
         }
-        this.push({
+        push({
           kind: 'user',
           id: nextId('u'),
           text: parsed.text,
@@ -372,7 +392,7 @@ export class TimelineAggregator {
         if (blocks.length === 0) {
           continue;
         }
-        this.push({
+        push({
           kind: 'assistant',
           id: nextId('a'),
           blocks,
@@ -386,7 +406,7 @@ export class TimelineAggregator {
         if (m.name === 'clarify') {
           const questions = normalizeClarifyQuestions(m.args ?? {});
           if (questions) {
-            this.push({
+            push({
               kind: 'clarify',
               id: nextId('cl'),
               requestId: nextId('clh'),
@@ -412,7 +432,7 @@ export class TimelineAggregator {
           result: result || undefined,
           inlineDiff: diffFromResult(m.content) || undefined,
         };
-        this.push({
+        push({
           kind: 'assistant',
           id: nextId('a'),
           blocks: [{type: 'tool', tool}],
@@ -422,7 +442,7 @@ export class TimelineAggregator {
       } else if (m.role === 'system') {
         const text = (m.text ?? '').trim();
         if (text) {
-          this.push({
+          push({
             kind: 'system',
             id: nextId('s'),
             eventKind: 'history',
@@ -431,6 +451,7 @@ export class TimelineAggregator {
         }
       }
     }
+    return out;
   }
 
   // ─── 事件应用 ──────────────────────────────────────────────

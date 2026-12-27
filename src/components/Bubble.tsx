@@ -24,7 +24,7 @@ interface Props {
  * QQ 风格角标箭头：纯 View border 三角形，压在与气泡相接的上角
  * （assistant 左上指向左，user 右上指向右），颜色与气泡一致。
  */
-export function Bubble({text, isUser, onSelectText}: Props) {
+const BubbleMemo = React.memo(function Bubble({text, isUser, onSelectText}: Props) {
   if (isUser) {
     return (
       <View style={[styles.row, styles.rowRight]}>
@@ -68,7 +68,9 @@ export function Bubble({text, isUser, onSelectText}: Props) {
       </TouchableOpacity>
     </View>
   );
-}
+});
+
+export {BubbleMemo as Bubble};
 
 /** 箭头半高（border 三角形纵向各 5，全长 10）；探出气泡 8px。 */
 const ARROW_HALF = 5;

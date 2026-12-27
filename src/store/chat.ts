@@ -100,6 +100,16 @@ export interface SessionChatState {
   forking?: boolean;
   /** 已派生迁移：本 key 的会话已迁到新的 own 会话 sid（UI 据此换路由） */
   migratedTo?: string;
+  /** 首次打开会话的历史尚未就绪（UI 显示加载态；有缓存 items 时也可只显示顶部细条） */
+  historyLoading?: boolean;
+  /** 首次打开失败原因（items 为空时 UI 显示错误 + 重试，不再静默白屏） */
+  historyError?: string | null;
+  /** session.transcript 向更早翻页的 next_cursor（null/缺省 = 无更早页或非分页会话） */
+  historyCursor?: string | null;
+  /** 发起 session.transcript 用的 session_id 字符串（游标绑定校验要求翻页保持一致） */
+  historySessionId?: string;
+  /** 正在加载更早一页历史 */
+  loadingOlder?: boolean;
   /** 待发送图片（已上传到 gateway，随下一条 prompt 进上下文） */
   pendingAttachments: PendingAttachment[];
 }
@@ -117,6 +127,35 @@ const EMPTY: SessionChatState = {
 };
 
 const aggregators = new Map<string, TimelineAggregator>();
+
+// ─── 乐观打开会话（先跳页显示加载态，后台轻量 resume + 分页拉历史） ──────────
+interface OpenEventBuffer {
+  events: Array<{type: string; payload: unknown}>;
+  /** 共享同一缓冲的 key（占位 key 与 resume 学到的 live sid） */
+  keys: Set<string>;
+}
+/** session key → 打开期间暂存的实时事件（hydrate 完成后按序重放，防被快照覆盖） */
+const openEventBuffers = new Map<string, OpenEventBuffer>();
+/** 占位 key → 打开 Promise（加载期间用户点发送时先等它拿到真实会话 key 再提交） */
+const openPromises = new Map<string, Promise<string>>();
+/** 当前有聊天视图挂载的 session key 引用计数（重连只需重挂这些会话，不风暴 resume 历史会话） */
+const mountedChatCounts = new Map<string, number>();
+
+/** 当前挂载中的聊天会话 key 列表（SshManager 重连恢复用）。 */
+export function getMountedChatSids(): string[] {
+  return [...mountedChatCounts.keys()];
+}
+
+function dropOpenBuffer(key: string): OpenEventBuffer | null {
+  const buf = openEventBuffers.get(key);
+  if (!buf) {
+    return null;
+  }
+  for (const k of buf.keys) {
+    openEventBuffers.delete(k);
+  }
+  return buf;
+}
 
 function aggFor(sid: string): TimelineAggregator {
   let agg = aggregators.get(sid);
@@ -214,33 +253,68 @@ function countRoles(messages: ProjectedMessage[]): string {
   return `user=${c.user} assistant=${c.assistant} tool=${c.tool} other=${c.other}`;
 }
 
+export interface AttachOptions {
+  messages?: ProjectedMessage[];
+  info?: SessionInfoPayload;
+  profile?: string;
+  storedSessionId?: string;
+  /** foreign 只读视图标记（own 会话不传/传 null） */
+  foreign?: {originId: string; hostProfile: string} | null;
+  /** 标题种子（会话列表行/新建会话标题）；缺省保留本地已有值 */
+  title?: string;
+  /** resume 返回的挂起审批（事件单播给旧 transport，靠它补卡） */
+  pendingApprovals?: OneOrMany<ApprovalRequestPayload>;
+  /** resume 返回的挂起澄清提问 */
+  pendingClarifies?: OneOrMany<ClarifyRequestPayload>;
+  /** resume 结果的 running（turn 进行中） */
+  running?: boolean;
+  /** resume 结果的 turn 进行中快照（部分流出的助手文本等） */
+  inflight?: InflightSnapshot | null;
+  /** createSessionFlow 新建的空会话：允许发送自愈走「重建会话」路径 */
+  pendingFirstSubmit?: boolean;
+  /** 首页向更早翻页的游标（canonical 分页会话） */
+  historyCursor?: string | null;
+  /** session.transcript 游标绑定的 session_id 字符串 */
+  historySessionId?: string;
+}
+
 interface ChatStore {
   bySession: Record<string, SessionChatState>;
 
   /** 进入会话：建聚合器 + 历史投影；重进时以服务端消息为准重建。 */
-  attach(
+  attach(sid: string, opts?: AttachOptions): void;
+  /** 乐观打开：同步写入占位状态（historyLoading=true）并开启事件缓冲。 */
+  beginSessionOpen(
     sid: string,
-    opts?: {
-      messages?: ProjectedMessage[];
-      info?: SessionInfoPayload;
-      profile?: string;
-      storedSessionId?: string;
-      /** foreign 只读视图标记（own 会话不传/传 null） */
-      foreign?: {originId: string; hostProfile: string} | null;
-      /** 标题种子（会话列表行/新建会话标题）；缺省保留本地已有值 */
+    opts: {
+      profile: string;
+      storedSessionId: string;
       title?: string;
-      /** resume 返回的挂起审批（事件单播给旧 transport，靠它补卡） */
-      pendingApprovals?: OneOrMany<ApprovalRequestPayload>;
-      /** resume 返回的挂起澄清提问 */
-      pendingClarifies?: OneOrMany<ClarifyRequestPayload>;
-      /** resume 结果的 running（turn 进行中） */
-      running?: boolean;
-      /** resume 结果的 turn 进行中快照（部分流出的助手文本等） */
-      inflight?: InflightSnapshot | null;
-      /** createSessionFlow 新建的空会话：允许发送自愈走「重建会话」路径 */
-      pendingFirstSubmit?: boolean;
+      foreign?: {originId: string; hostProfile: string} | null;
     },
   ): void;
+  /** resume 返回 live sid 后立即把它并入同一事件缓冲（覆盖拉历史窗口期）。 */
+  bindSessionOpenSid(key: string, liveSid: string): void;
+  /** 登记占位 key 的打开 Promise，供加载中发送等待真实会话 key。 */
+  trackSessionOpenPromise(key: string, promise: Promise<string>): void;
+  /** 乐观打开失败：停加载态并记录错误（UI 展示重试入口）。 */
+  failSessionOpen(key: string, message: string): void;
+  /** 乐观打开成功：hydrate 历史 + 迁移占位 key 到 live sid + 重放缓冲事件。 */
+  completeSessionOpen(
+    placeholderKey: string,
+    liveSid: string,
+    opts: AttachOptions,
+  ): void;
+  /** 拼接一页更早历史（reset=true 表示游标失效，服务端已重发首页，直接替换）。 */
+  applyOlderPage(
+    sid: string,
+    messages: ProjectedMessage[],
+    nextCursor: string | null,
+    reset?: boolean,
+  ): void;
+  setOlderLoading(sid: string, loading: boolean): void;
+  retainChatView(sid: string): void;
+  releaseChatView(sid: string): void;
   detach(sid: string): void;
   applyEvent(sid: string, type: string, payload: unknown): void;
   /** 重连 resume 成功：用服务端历史重建（live sid 变化时迁移 key）。 */
@@ -255,6 +329,8 @@ interface ChatStore {
       inflight?: InflightSnapshot | null;
       pendingApprovals?: OneOrMany<ApprovalRequestPayload>;
       pendingClarifies?: OneOrMany<ClarifyRequestPayload>;
+      historyCursor?: string | null;
+      historySessionId?: string;
     },
   ): void;
   /** resume 失败（服务端已回收）：标记，不清数据。 */
@@ -695,6 +771,147 @@ export const useChatStore = create<ChatStore>((set, get) => {
   return {
     bySession: {},
 
+    beginSessionOpen(sid, opts) {
+      const agg = aggFor(sid);
+      dropOpenBuffer(sid);
+      const buf: OpenEventBuffer = {events: [], keys: new Set([sid])};
+      openEventBuffers.set(sid, buf);
+      const prev = get().bySession[sid] ?? EMPTY;
+      set(s => ({
+        bySession: {
+          ...s.bySession,
+          [sid]: {
+            ...prev,
+            items: agg.getItems(),
+            profile: opts.profile,
+            storedSessionId: opts.storedSessionId,
+            ...(opts.title ? {title: opts.title} : null),
+            foreign: opts.foreign ?? null,
+            forking: false,
+            migratedTo: undefined,
+            historyLoading: true,
+            historyError: null,
+            loadingOlder: false,
+            historyCursor: null,
+            resumeFailed: false,
+            staleLive: false,
+          },
+        },
+      }));
+    },
+
+    bindSessionOpenSid(key, liveSid) {
+      const buf = openEventBuffers.get(key);
+      if (!buf || !liveSid || key === liveSid) {
+        return;
+      }
+      const existing = openEventBuffers.get(liveSid);
+      if (existing && existing !== buf) {
+        return;
+      }
+      openEventBuffers.set(liveSid, buf);
+      buf.keys.add(liveSid);
+    },
+
+    trackSessionOpenPromise(key, promise) {
+      openPromises.set(key, promise);
+      const cleanup = () => {
+        if (openPromises.get(key) === promise) {
+          openPromises.delete(key);
+        }
+      };
+      promise.then(cleanup, cleanup);
+    },
+
+    failSessionOpen(key, message) {
+      dropOpenBuffer(key);
+      set(s => ({
+        bySession: {
+          ...s.bySession,
+          [key]: {
+            ...(s.bySession[key] ?? EMPTY),
+            historyLoading: false,
+            historyError: message,
+            loadingOlder: false,
+          },
+        },
+      }));
+    },
+
+    completeSessionOpen(placeholderKey, liveSid, opts) {
+      const targetKey = liveSid || placeholderKey;
+      const buf = dropOpenBuffer(placeholderKey);
+      const events = buf ? buf.events : [];
+      if (placeholderKey !== targetKey) {
+        dropOpenBuffer(targetKey);
+      }
+      get().attach(targetKey, opts);
+      if (placeholderKey !== targetKey) {
+        set(s => {
+          const shell = s.bySession[placeholderKey];
+          if (!shell) {
+            return s;
+          }
+          return {
+            bySession: {
+              ...s.bySession,
+              [placeholderKey]: {
+                ...shell,
+                historyLoading: false,
+                historyError: null,
+                loadingOlder: false,
+                migratedTo: targetKey,
+              },
+            },
+          };
+        });
+      }
+      // hydrate 之后按到达顺序重放拉历史窗口期暂存的实时事件
+      for (const ev of events) {
+        get().applyEvent(targetKey, ev.type, ev.payload);
+      }
+    },
+
+    applyOlderPage(sid, messages, nextCursor, reset) {
+      const agg = aggFor(sid);
+      if (reset) {
+        const prevTail = agg.takeLiveTail();
+        const wasStreaming = agg.isStreaming();
+        agg.hydrate(messages);
+        if (wasStreaming || prevTail) {
+          agg.restoreLiveTail(true, null, prevTail);
+        }
+      } else {
+        agg.prependHistory(messages);
+      }
+      snapshot(sid, {loadingOlder: false, historyCursor: nextCursor});
+    },
+
+    setOlderLoading(sid, loading) {
+      if (!get().bySession[sid]) {
+        return;
+      }
+      set(s => ({
+        bySession: {
+          ...s.bySession,
+          [sid]: {...s.bySession[sid], loadingOlder: loading},
+        },
+      }));
+    },
+
+    retainChatView(sid) {
+      mountedChatCounts.set(sid, (mountedChatCounts.get(sid) ?? 0) + 1);
+    },
+
+    releaseChatView(sid) {
+      const next = (mountedChatCounts.get(sid) ?? 0) - 1;
+      if (next <= 0) {
+        mountedChatCounts.delete(sid);
+      } else {
+        mountedChatCounts.set(sid, next);
+      }
+    },
+
     attach(sid, opts) {
       const agg = aggFor(sid);
       if (opts?.messages) {
@@ -728,6 +945,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
         staleLive: false,
         pendingFirstSubmit: opts?.pendingFirstSubmit ?? false,
         ...(opts?.running !== undefined ? {busy: opts.running} : null),
+        historyLoading: false,
+        historyError: null,
+        historyCursor: opts?.historyCursor ?? null,
+        historySessionId: opts?.historySessionId,
       });
     },
 
@@ -785,6 +1006,14 @@ export const useChatStore = create<ChatStore>((set, get) => {
             // resume 返回的 info（模型/思考等级可能已变）：有则整体替换，
             // usage 缺口由调用方随后的 syncSessionInfo 读回补齐
             ...(opts.info ? {info: opts.info} : null),
+            historyLoading: false,
+            historyError: null,
+            ...(opts.historyCursor !== undefined
+              ? {historyCursor: opts.historyCursor}
+              : null),
+            ...(opts.historySessionId
+              ? {historySessionId: opts.historySessionId}
+              : null),
           },
         },
       }));
@@ -846,6 +1075,13 @@ export const useChatStore = create<ChatStore>((set, get) => {
     },
 
     applyEvent(sid, type, payload) {
+      // 乐观打开拉首页历史期间：暂存实时事件，等 hydrate 后统一重放，
+      // 避免「resume 已订阅 → transcript 未返回」窗口内的事件被 hydrate 抹掉。
+      const openBuf = openEventBuffers.get(sid);
+      if (openBuf) {
+        openBuf.events.push({type, payload});
+        return;
+      }
       // session.usage（turn 中每秒增量）与 message.complete 都带 usage：
       // 合并进 info，会话信息弹层才能显示实时 token 用量/上下文窗口。
       // 注：usage 是 gateway 进程内计数器，resume 历史会话后从 0 重计。
@@ -935,6 +1171,17 @@ export const useChatStore = create<ChatStore>((set, get) => {
     },
 
     async sendPrompt(sid, text, opts) {
+      // 乐观打开尚在拉历史：先等它拿到真实会话 key（foreign 派生判断也读最新 state）
+      const pendingOpen = openPromises.get(sid);
+      if (pendingOpen) {
+        openPromises.delete(sid);
+        try {
+          const resolvedSid = await pendingOpen;
+          return get().sendPrompt(resolvedSid, text, opts);
+        } catch {
+          // 打开失败：落到下方当前状态走正常错误提示
+        }
+      }
       const trimmed = text.trim();
       const pending =
         get().bySession[sid]?.pendingAttachments ?? EMPTY.pendingAttachments;
@@ -1434,6 +1681,9 @@ export function _resetChatAggregators() {
   deferredSids.clear();
   deferredPatches.clear();
   deferredUsage.clear();
+  openEventBuffers.clear();
+  openPromises.clear();
+  mountedChatCounts.clear();
   uiForeground = true;
 }
 

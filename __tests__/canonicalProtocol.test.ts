@@ -120,6 +120,59 @@ describe('CanonicalSessionProtocol 会话与历史投影', () => {
     });
   });
 
+  it('session.resume omit_messages:true 关闭 display_projection，session.transcript 按 profile 透传', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(call =>
+      call.method === 'session.resume'
+        ? {
+            session_id: 'stored1',
+            stored_session_id: 'stored1',
+            messages: [],
+            messages_omitted: true,
+            message_count: 180,
+            running: false,
+            revision: 9,
+            execution_generation: 4,
+            subscription_id: 'sub9',
+            info: {model: 'model-x'},
+          }
+        : {session_id: 'stored1', rows: [{role: 'user', text: 'hi'}], next_cursor: null},
+    );
+    const r = await protocol.call<SessionResumeResult>(
+      'session.resume',
+      {session_id: 'stored1', profile: 'work', cols: 100, omit_messages: true},
+      next,
+    );
+    expect(calls[0]).toEqual({
+      method: 'session.resume',
+      params: {
+        session_id: 'stored1',
+        profile: 'work',
+        cols: 100,
+        omit_messages: true,
+        display_projection: false,
+      },
+    });
+    expect(r.messages).toEqual([]);
+    expect(r.info?.revision).toBe(9);
+
+    await protocol.call(
+      'session.transcript',
+      {session_id: 'stored1', limit: 40, order: 'latest', inline_images: true},
+      next,
+    );
+    expect(calls[1]).toEqual({
+      method: 'session.transcript',
+      params: {
+        session_id: 'stored1',
+        profile: 'work',
+        limit: 40,
+        order: 'latest',
+        inline_images: true,
+      },
+    });
+  });
+
   it('历史重拉改走 session.transcript，并滤掉 compaction 行', async () => {
     const protocol = new CanonicalSessionProtocol();
     const {next, calls} = mockNext(() => ({
@@ -968,14 +1021,32 @@ describe('RpcClient canonical 握手集成', () => {
     client.disconnect();
   });
 
-  it('新建与打开历史会话的完整 flow 使用显示投影恢复工具卡', async () => {
+  it('新建与打开历史会话的完整 flow 用轻量 resume + transcript 首页恢复工具卡', async () => {
     const client = new RpcClient();
     const pending = client.connect('ws://example.com/api/ws');
     const ws = FakeWebSocket.instances[0];
     FakeWebSocket.responses.push(
       () => ({capabilities: [], session_create: {sources: ['gui'], parameters: []}}),
       () => snapshot({session_id: 'new-session', stored_session_id: 'new-session', display_messages: []}),
-      () => snapshot(),
+      () => snapshot({messages: [], display_messages: undefined, messages_omitted: true}),
+      () => ({
+        session_id: 'stored1',
+        rows: [
+          {row_kind: 'compaction', role: 'system', text: '压缩摘要 handoff'},
+          {row_kind: 'message', role: 'user', text: '查看文件'},
+          {
+            row_kind: 'message',
+            role: 'tool',
+            name: 'exec',
+            context: 'ls -la',
+            args: {command: 'ls -la'},
+            content: 'ok',
+            row_id: 9,
+          },
+        ],
+        next_cursor: null,
+        reset: false,
+      }),
       () => ({model: 'model-x', input_tokens: 0, output_tokens: 0, total_tokens: 0}),
     );
     ws.ready(true);
@@ -1012,6 +1083,22 @@ describe('RpcClient canonical 握手集成', () => {
       args: {command: 'ls -la'},
       result: 'ok',
     });
+    const resumeWire = ws.sent.find(r => r.method === 'session.resume');
+    expect(resumeWire?.params).toMatchObject({
+      session_id: 'stored1',
+      omit_messages: true,
+      display_projection: false,
+    });
+    const transcriptWire = ws.sent.find(r => r.method === 'session.transcript');
+    expect(transcriptWire?.params).toMatchObject({
+      session_id: 'stored1',
+      profile: 'main',
+      order: 'latest',
+      inline_images: true,
+    });
+    expect(
+      items.some(it => it.kind === 'system' && it.text.includes('压缩摘要')),
+    ).toBe(false);
     client.disconnect();
   });
 

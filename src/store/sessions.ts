@@ -245,33 +245,46 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
       // 下拉刷新在重连退避期内也永远刷不出来
       await waitReadyForRpc();
       const rpc = getRpc();
-      const map = await get().ensureNamespaceMap(force);
-      const ownRaw = await rpc.call<{sessions?: SessionListRow[]}>(
-        'session.list',
-        // Hermes v1.0.4+ 的 gateway session authority 默认 scope='live'（仅当前
-        // 在线会话）；历史会话必须显式要求 stored，否则列表为空。
-        {profile, limit: 100, scope: 'stored'},
-      );
+      // 归属映射（SSH exec 扫库）与 own 列表（WS RPC）互不依赖，并行拉取；
+      // nsMap 在 markStale / 重连时已置 null，这里传 false 只在缺失时重建，
+      // 避免列表每次聚焦都强制重扫全库。
+      const [map, ownRaw] = await Promise.all([
+        get().ensureNamespaceMap(false),
+        rpc.call<{sessions?: SessionListRow[]}>(
+          'session.list',
+          // Hermes v1.0.4+ 的 gateway session authority 默认 scope='live'（仅当前
+          // 在线会话）；历史会话必须显式要求 stored，否则列表为空。
+          {profile, limit: 100, scope: 'stored'},
+        ),
+      ]);
       const own = ownRaw?.sessions ?? [];
 
       // foreign 行：归属本 profile 但物理在其它库（multiplex 大库），
-      // 逐个宿主拉列表再按映射过滤；单个宿主拉取失败跳过，不影响整体
+      // 各宿主并行拉列表再按映射过滤；单个宿主拉取失败跳过，不影响整体
       const foreign: SessionListRow[] = [];
-      for (const host of foreignHostsOf(map, profile, profile)) {
-        try {
-          const raw = await rpc.call<{sessions?: SessionListRow[]}>(
-            'session.list',
-            {profile: host, limit: 100, scope: 'stored'},
-          );
-          for (const r of raw?.sessions ?? []) {
-            const e = map.byId[r.id];
-            if (e && e.namespace === profile && e.host === host) {
-              foreign.push({...r, namespaced: true, hostProfile: host});
+      const foreignGroups = await Promise.all(
+        foreignHostsOf(map, profile, profile).map(async host => {
+          try {
+            const raw = await rpc.call<{sessions?: SessionListRow[]}>(
+              'session.list',
+              {profile: host, limit: 100, scope: 'stored'},
+            );
+            const rows: SessionListRow[] = [];
+            for (const r of raw?.sessions ?? []) {
+              const e = map.byId[r.id];
+              if (e && e.namespace === profile && e.host === host) {
+                rows.push({...r, namespaced: true, hostProfile: host});
+              }
             }
+            return rows;
+          } catch {
+            // 宿主列表拉取失败：该批 foreign 行本轮不显示
+            return [];
           }
-        } catch {
-          // 宿主列表拉取失败：该批 foreign 行本轮不显示
-        }
+        }),
+      );
+      for (const rows of foreignGroups) {
+        foreign.push(...rows);
       }
 
       const knownProfiles = new Set(

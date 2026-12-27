@@ -305,6 +305,8 @@ export const en = {
     'QQ-sourced session · sending will fork it into the current profile',
   'chat.jumpToBottom': '↓ Show latest messages',
   'chat.close': 'Close',
+  'chat.loadingHistory': 'Loading conversation…',
+  'chat.loadHistoryFailed': 'Failed to load conversation: {error}',
   'chat.viewImage': 'View original image',
   'chat.infoTitle': 'Session info',
   'chat.menuSearch': 'Search chat history',

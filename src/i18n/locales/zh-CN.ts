@@ -276,6 +276,8 @@ export const zhCN: Record<MessageKey, string> = {
   'chat.foreignBanner': 'QQ 来源会话 · 发送消息将派生到当前 profile 继续',
   'chat.jumpToBottom': '↓ 显示最新消息',
   'chat.close': '关闭',
+  'chat.loadingHistory': '正在加载会话…',
+  'chat.loadHistoryFailed': '会话加载失败：{error}',
   'chat.viewImage': '查看原图',
   'chat.infoTitle': '会话信息',
   'chat.menuSearch': '查找聊天记录',

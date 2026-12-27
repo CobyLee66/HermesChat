@@ -141,7 +141,7 @@ function TableScroll({
  * - 文本选择复制由 Bubble 长按菜单接管（全选/部分选择），这里不做 selectable
  *   —— RN 的 Text 选择按单个控件走，跨段落/表格会断，交给整条纯文本。
  */
-export function MarkdownText({text, compact = false}: Props) {
+const MarkdownTextMemo = React.memo(function MarkdownText({text, compact = false}: Props) {
   // 量取气泡内容宽度，作为表格的最小宽度基准
   const [width, setWidth] = useState(0);
   // 列表标记改写 + CJK 强调修复（纯文本变换，随消息稳定）
@@ -215,7 +215,9 @@ export function MarkdownText({text, compact = false}: Props) {
       </Markdown>
     </View>
   );
-}
+});
+
+export {MarkdownTextMemo as MarkdownText};
 
 const mono = Platform.select({ios: 'Courier', android: 'monospace'});
 

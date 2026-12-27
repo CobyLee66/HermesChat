@@ -473,18 +473,30 @@ export class CanonicalSessionProtocol {
     }
 
     if (method === 'session.resume') {
+      // omit_messages:true 时服务端 attach(history=False)，不读压缩链也不回全量
+      // 历史（官方 Desktop 冷打开同款路径），历史由客户端走 session.transcript 分页。
+      const omit = params.omit_messages === true;
+      const wire: Params = {...params, display_projection: !omit};
       const result = await next<Params>(
         'session.resume',
-        withProfile({...params, display_projection: true}, profile),
+        withProfile(wire, profile),
       );
       return this.normalizeSnapshot(result, profile) as T;
     }
 
+    if (method === 'session.transcript') {
+      return next<T>('session.transcript', withProfile(params, profile));
+    }
+
     if (method === 'session.history') {
+      const limit =
+        typeof params.limit === 'number' && Number.isFinite(params.limit)
+          ? params.limit
+          : 500;
       const result = await next<Params>(
         'session.transcript',
         withProfile(
-          {...params, limit: 500, order: 'latest', inline_images: true},
+          {...params, limit, order: 'latest', inline_images: true},
           profile,
         ),
       );
@@ -493,7 +505,12 @@ export class CanonicalSessionProtocol {
             row => row && typeof row === 'object' && (row as Params).row_kind !== 'compaction',
           ) as ProjectedMessage[])
         : [];
-      return {count: rows.length, messages: rows} as T;
+      return {
+        count: rows.length,
+        messages: rows,
+        next_cursor: result.next_cursor ?? null,
+        reset: result.reset === true,
+      } as T;
     }
 
     if (method === 'session.usage') {

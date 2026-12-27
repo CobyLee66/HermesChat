@@ -59,6 +59,11 @@ export class RpcClient {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
+  /** 服务端是否为 Hermes 1.0.x canonical session authority（gateway.ready 协商）。 */
+  get isCanonical(): boolean {
+    return this.canonical !== null;
+  }
+
   /** 建立 WS 连接并等待 gateway.ready（服务端握手后立即推送）。 */
   connect(wsUrl: string): Promise<void> {
     this.closedByUs = false;

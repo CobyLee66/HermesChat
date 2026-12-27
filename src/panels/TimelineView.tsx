@@ -23,6 +23,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Platform,
   ScrollView,
@@ -45,6 +46,10 @@ import {StreamCursor, ThinkingBlock} from '../components/ThinkingBlock';
 import {ToolCallCard} from '../components/ToolCallCard';
 import {useT} from '../i18n';
 import {useChatStore} from '../store/chat';
+import {
+  loadOlderSessionMessages,
+  retrySessionOpen,
+} from './sessionFlows';
 import {
   isAtBottom,
   offsetUntouched,
@@ -124,6 +129,10 @@ export const TimelineView = forwardRef<TimelineViewHandle, TimelineViewProps>(
       lastOffsetRef.current = 0;
       lastContentRef.current = 0;
       setPreviewUri(null);
+      useChatStore.getState().retainChatView(sessionId);
+      return () => {
+        useChatStore.getState().releaseChatView(sessionId);
+      };
     }, [sessionId]);
 
     useEffect(() => {
@@ -318,14 +327,43 @@ export const TimelineView = forwardRef<TimelineViewHandle, TimelineViewProps>(
     ],
   );
 
+    const historyLoading = chat?.historyLoading ?? false;
+    const historyError = chat?.historyError ?? null;
+    const loadingOlder = chat?.loadingOlder ?? false;
+
+    const handleEndReached = useCallback(() => {
+      loadOlderSessionMessages(sessionId).catch(() => {});
+    }, [sessionId]);
+
   return (
     <View style={styles.listWrap}>
-      <FlatList
+      {historyLoading && items.length === 0 ? (
+        <View style={styles.centerState} testID="chat-history-loading">
+          <ActivityIndicator color={Colors.accent} />
+          <Text style={styles.stateText}>{t('chat.loadingHistory')}</Text>
+        </View>
+      ) : !historyLoading && historyError && items.length === 0 ? (
+        <View style={styles.centerState} testID="chat-history-error">
+          <Text style={styles.errorStateText}>
+            {t('chat.loadHistoryFailed', {error: historyError})}
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            activeOpacity={0.8}
+            testID="chat-history-retry"
+            onPress={() => retrySessionOpen(sessionId)}>
+            <Text style={styles.retryText}>{t('profile.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <>
+          <FlatList
         ref={listRef}
         data={invertedItems}
         keyExtractor={it => it.id}
         renderItem={renderItem}
         inverted
+        initialNumToRender={8}
         contentContainerStyle={[
           styles.listContent,
           // 内容不足一屏时视觉顶部对齐（inverted 会垂直翻转容器，
@@ -339,6 +377,16 @@ export const TimelineView = forwardRef<TimelineViewHandle, TimelineViewProps>(
          * 也让 contentSize 阶梯更小；windowSize 保持默认（已浏览区域保持
          * 挂载，二次滚动零挂载才平滑） */
         maxToRenderPerBatch={6}
+        /* inverted 列表 end 即视觉顶部（最早历史侧）：滚近顶端自动翻更早一页 */
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.3}
+        ListFooterComponent={
+          loadingOlder ? (
+            <View style={styles.olderLoading}>
+              <ActivityIndicator size="small" color={Colors.accent} />
+            </View>
+          ) : undefined
+        }
         /* scrollToMessage 跳向未测量区域时索引会失败：先按平均帧高估算定位
          * （减半个视口近似 viewPosition 0.5），等批次渲染把目标 cell 测量出来
          * 后重试精确索引；限次防估算/重试死循环 */
@@ -381,13 +429,23 @@ export const TimelineView = forwardRef<TimelineViewHandle, TimelineViewProps>(
           const viewport = e.nativeEvent.layout.height;
           setScroll(s => (s.viewport === viewport ? s : {...s, viewport}));
         }}
-      />
-      <ChatScrollbar
-        offset={scroll.offset}
-        contentHeight={scroll.content}
-        viewportHeight={scroll.viewport}
-        onScrollTo={scrollTo}
-      />
+          />
+          <ChatScrollbar
+            offset={scroll.offset}
+            contentHeight={scroll.content}
+            viewportHeight={scroll.viewport}
+            onScrollTo={scrollTo}
+          />
+        </>
+      )}
+      {/* 有缓存内容的后台重进：顶部悬浮小转圈，不遮挡阅读也不打断滚动 */}
+      {historyLoading && items.length > 0 ? (
+        <View style={styles.topLoadingWrap} pointerEvents="none">
+          <View style={styles.topLoadingPill}>
+            <ActivityIndicator size="small" color={Colors.accent} />
+          </View>
+        </View>
+      ) : null}
       {/* inverted 列表 offset 即距底部的距离；超过半屏显示回到底部按钮 */}
       {scroll.viewport > 0 && scroll.offset > scroll.viewport * 0.5 ? (
         <TouchableOpacity
@@ -511,6 +569,43 @@ const AssistantRow = React.memo(function AssistantRow({
 
 const styles = StyleSheet.create({
   listWrap: {flex: 1},
+  centerState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  stateText: {marginTop: 12, fontSize: 14, color: Colors.textSecondary},
+  errorStateText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.danger,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 14,
+    backgroundColor: Colors.accent,
+    borderRadius: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+  },
+  retryText: {color: '#FFFFFF', fontSize: 14},
+  olderLoading: {paddingVertical: 12, alignItems: 'center'},
+  topLoadingWrap: {
+    position: 'absolute',
+    top: 8,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 4,
+  },
+  topLoadingPill: {
+    backgroundColor: Colors.card,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    elevation: 2,
+  },
   listContent: {paddingVertical: 10},
   listContentTop: {flexGrow: 1, justifyContent: 'flex-end'},
   jumpBtn: {

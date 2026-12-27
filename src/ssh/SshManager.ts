@@ -21,7 +21,11 @@ import type {
   Connector,
   ConnectionProfile,
 } from '../store/connection';
-import {useChatStore} from '../store/chat';
+import {
+  fetchCanonicalInitialPage,
+  RECONNECT_TRANSCRIPT_LIMIT,
+} from '../rpc/transcript';
+import {getMountedChatSids, useChatStore} from '../store/chat';
 import {dlog} from '../utils/desktopLog';
 import {DirectTransport} from './directTransport';
 import type {ExecRemoteFn} from './execRemote';
@@ -130,22 +134,62 @@ export class SshManager implements Connector {
     return {rpc, wsUrl, httpUrl, token};
   }
 
-  /** 断线重建后对 chat store 里仍有内容的会话做 session.resume。 */
+  /**
+   * 断线重建后对当前有聊天视图挂载的会话做 session.resume。
+   * 只重挂用户正在看的会话（bySession 保留历史打开过的条目，不能每次重连
+   * 全量串行 resume 一遍——外网隧道下会瞬间打满带宽并堵住后续所有操作）；
+   * canonical 会话用 omit_messages + 近期 transcript 页恢复，其余未挂载会话
+   * 下次从列表打开时本来就会走 openSessionFlow 权威刷新。
+   */
   async resumeActiveSessions(): Promise<void> {
     const rpc = this.rpc;
     if (!rpc || !rpc.isOpen) {
       return;
     }
     const chat = useChatStore.getState();
+    const mounted = new Set(getMountedChatSids());
     for (const [sid, state] of Object.entries(chat.bySession)) {
       // foreign 只读视图（物理在其它 profile 的库，本就不能 resume 到当前
-      // profile）与已派生迁移的残留条目跳过重挂
-      if (state.foreign || state.migratedTo) {
+      // profile）、已派生迁移的残留条目、未挂载查看的会话与正在打开中的会话跳过重挂
+      if (
+        state.foreign ||
+        state.migratedTo ||
+        state.historyLoading ||
+        !mounted.has(sid)
+      ) {
         continue;
       }
       const profile = state.profile;
       const storedId = state.storedSessionId || sid;
       try {
+        if (rpc.isCanonical) {
+          const result = await rpc.call<SessionResumeResult>('session.resume', {
+            session_id: storedId,
+            profile,
+            cols: 100,
+            omit_messages: true,
+            display_projection: false,
+          });
+          const liveSid = result?.session_id || sid;
+          const page = await fetchCanonicalInitialPage(
+            rpc,
+            profile,
+            storedId,
+            RECONNECT_TRANSCRIPT_LIMIT,
+          );
+          chat.reattachAfterResume(sid, liveSid, {
+            messages: page.messages,
+            info: result?.info,
+            running: result?.running,
+            inflight: result?.inflight,
+            pendingApprovals: result?.pending_approval,
+            pendingClarifies: result?.pending_clarify,
+            historyCursor: page.nextCursor,
+            historySessionId: storedId,
+          });
+          void chat.syncSessionInfo(liveSid);
+          continue;
+        }
         const result = await rpc.call<SessionResumeResult>('session.resume', {
           session_id: storedId,
           profile,

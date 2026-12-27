@@ -6,6 +6,7 @@
 
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ActivityIndicator,
   BackHandler,
   FlatList,
   Platform,
@@ -21,10 +22,10 @@ import {Colors} from '../components/theme';
 import {SearchBar} from '../components/SearchBar';
 import {useT} from '../i18n';
 import type {MessageKey} from '../i18n/locales/en';
+import {useChatStore} from '../store/chat';
 import {useProfilesStore} from '../store/profiles';
 import {useConnectionStore} from '../store/connection';
 import {useSessionsStore} from '../store/sessions';
-import {alertError} from '../utils/alert';
 import {filterSessionsByQuery} from '../utils/sessionSearch';
 import {
   automationSourceLabel,
@@ -38,7 +39,7 @@ import {
 } from '../utils/sessionListPrefs';
 import {sortSessionRows, type SessionSortMode} from '../utils/sessionSort';
 import type {SessionListRow} from '../rpc/types';
-import {deleteSessionFlow, openSessionFlow, type OpenedSession} from './sessionFlows';
+import {beginOpenSession, deleteSessionFlow, type OpenedSession} from './sessionFlows';
 
 const EMPTY_SESSIONS: SessionListRow[] = [];
 
@@ -250,15 +251,13 @@ export function SessionListPanel({
   const searchNoHit = searchOpen && searchQuery.trim() !== '' && filteredSessions.length === 0;
 
   const openSession = useCallback(
-    async (row: SessionListRow) => {
-      try {
-        const opened = await openSessionFlow(profile, row);
-        onOpenSession(opened);
-      } catch (e) {
-        alertError(t('session.openFailed'), e instanceof Error ? e.message : String(e));
-      }
+    (row: SessionListRow) => {
+      // 先同步建占位加载态并立即导航，历史在后台拉取：
+      // 点击瞬间就有页面切换与加载动画，不再干等 resume 返回。
+      const opened = beginOpenSession(profile, row);
+      onOpenSession(opened);
     },
-    [onOpenSession, profile, t],
+    [onOpenSession, profile],
   );
 
   const onDelete = useCallback(
@@ -414,6 +413,9 @@ function SessionRow({
   onRowContextMenu?: (row: SessionListRow, pos: RowContextMenuPos) => void;
 }) {
   const t = useT();
+  const opening = useChatStore(
+    s => s.bySession[item.id]?.historyLoading ?? false,
+  );
   // web 右键：直接在宿主节点挂原生监听（React 的 onContextMenu 委托在
   // 本项目 web 环境实测不派发）；原生端无该能力，effect 内自然跳过
   const hostRef = useRef<RowHostNode | null>(null);
@@ -462,6 +464,13 @@ function SessionRow({
               showActivityTime ? item.last_active || item.started_at : item.started_at,
             )}
           </Text>
+          {opening ? (
+            <ActivityIndicator
+              size="small"
+              color={Colors.accent}
+              style={styles.rowSpinner}
+            />
+          ) : null}
         </View>
         <Text style={styles.preview} numberOfLines={1}>
           {item.preview ||
@@ -561,6 +570,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   time: {fontSize: 11, color: Colors.textSecondary, marginLeft: 8},
+  rowSpinner: {marginLeft: 8},
   preview: {fontSize: 13, color: Colors.textSecondary, marginTop: 2},
   sep: {
     height: StyleSheet.hairlineWidth,
