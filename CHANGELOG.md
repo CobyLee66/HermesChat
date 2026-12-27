@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-27
+
+### Changed
+
+- Opening a session on Hermes 1.0.x canonical gateways is much faster over
+  remote tunnels: tapping a session row immediately opens the chat view with a
+  loading indicator (plus a row spinner and an in-place error/retry state).
+  Sessions now attach with a lightweight message-less resume and fetch a recent
+  first page of display history via `session.transcript`; scrolling up loads
+  older pages on demand. Reconnects restore only currently viewed chat sessions
+  with recent pages instead of re-downloading full transcripts for every
+  session ever opened in the process.
+
 ### Fixed
 
+- Large session histories no longer stall initial rendering with quadratic
+  timeline array copying, and chat bubbles / native Markdown views are memoized
+  to reduce redundant re-parsing. Session-list requests now fetch the namespace
+  map and own/foreign lists in parallel instead of scanning on every focus.
 - Links in chat messages now open in a new browser tab on Web and in the system browser on Windows and macOS, without navigating away from the app.
 
 ## [0.2.10] - 2026-12-19
@@ -388,7 +405,8 @@ of this release: the APK is signed with the public debug keystore, desktop
 packages are unsigned, and LAN tunnel/direct traffic is plaintext HTTP/WS by
 design.
 
-[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/CobyLee66/HermesChat/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/CobyLee66/HermesChat/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/CobyLee66/HermesChat/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/CobyLee66/HermesChat/compare/v0.2.7...v0.2.8
