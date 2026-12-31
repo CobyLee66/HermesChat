@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build-android.sh [debug|release] [--no-npm]   —— 在本机（Windows，Git Bash）构建并安装 Android APK
-# 仅做：npm ci -> gradlew 构建 -> 检测到 adb 设备则安装。不含任何 git 同步；
+# 仅做：npm ci -> gradlew 构建 -> 检测到 adb 设备则安装 -> 清理超龄旧版本。不含任何 git 同步；
 # 从本机远程驱动构建机的完整流程见 scripts/build-android-remote.sh
 set -euo pipefail
 
@@ -67,3 +67,5 @@ else
   done
   echo "完成，手机应用列表打开 HermesChat 即可。"
 fi
+
+node scripts/prune-release-artifacts.js

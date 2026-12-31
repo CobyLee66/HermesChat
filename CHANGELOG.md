@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Added
 
 - The model picker now keeps thinking levels visible above a separately scrolling model list, supports favorite-pinned models and per-profile default model/thinking-level settings for new sessions, and offers only the thinking levels declared by the selected model when the gateway provides those capabilities.
@@ -409,7 +411,8 @@ of this release: the APK is signed with the public debug keystore, desktop
 packages are unsigned, and LAN tunnel/direct traffic is plaintext HTTP/WS by
 design.
 
-[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/CobyLee66/HermesChat/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/CobyLee66/HermesChat/compare/v0.2.11...v0.3.0
 [0.2.11]: https://github.com/CobyLee66/HermesChat/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/CobyLee66/HermesChat/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/CobyLee66/HermesChat/compare/v0.2.8...v0.2.9

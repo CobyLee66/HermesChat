@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-macos.sh [--run] —— 在本机（macOS）构建 Mac 桌面安装包。
 # 仅做：npm ci（依赖未变时跳过）→ vite 构建 dist-web → tsc 编译 desktop 主进程
-# → electron-builder --mac（arm64 dmg + mac-arm64 目录内 .app 免安装版）。
+# → electron-builder --mac（arm64 dmg + mac-arm64 目录内 .app 免安装版）→ 清理超龄旧版本。
 # 与 build-windows.sh 同一策略：不含任何 git 同步。
 #
 # 用法：
@@ -34,20 +34,25 @@ fi
 echo "==> [2/3] 构建（dist-web + desktop 主进程 + electron-builder --mac）"
 npm run dist:mac
 
-echo "==> [3/3] 产物"
-DMG="$(ls -t dist-desktop/*.dmg 2>/dev/null | head -1 || true)"
+echo "==> [3/3] 产物与旧版本清理"
+VERSION="$(node -p "require('./package.json').version")"
+DMG="dist-desktop/HermesChat-${VERSION}-arm64.dmg"
 # electron-builder 按架构命名输出目录：arm64 → mac-arm64，x64 → mac
 UNPACKED_APP="dist-desktop/mac-arm64/HermesChat.app"
 [ -d "$UNPACKED_APP" ] || UNPACKED_APP="dist-desktop/mac/HermesChat.app"
-if [ -n "$DMG" ]; then
+if [ -f "$DMG" ]; then
   ls -lh "$DMG"
   echo "安装包：${DMG}（未签名，首次打开若被 Gatekeeper 拦截：右键 → 打开，或 xattr -cr dist-desktop）"
+else
+  echo "错误：未找到当前版本安装包 $DMG" >&2
+  exit 1
 fi
 if [ -d "$UNPACKED_APP" ]; then
   echo "免安装版：$UNPACKED_APP"
 else
   echo "警告：未找到 HermesChat.app，检查上方构建日志"
 fi
+node scripts/prune-release-artifacts.js
 
 if [ "$RUN_AFTER_BUILD" = 1 ]; then
   if [ -d "$UNPACKED_APP" ]; then

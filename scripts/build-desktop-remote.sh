@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-desktop-remote.sh —— 在本机一键驱动远端构建机出 Windows 安装包
 # 流程：本地改动推送 GitHub -> 构建机 git pull -> 远端执行 scripts/build-windows.sh
-#       （npm ci + electron-builder）-> 安装包取回 dist-desktop/。
+#       （npm ci + electron-builder）-> 安装包取回 dist-desktop/ 并清理超龄旧版本。
 #       本机无 Windows 打包能力时使用此脚本；构建机本地直接跑 build-windows.sh。
 #
 # ⚠ 构建机主机名等本机信息不入库：复制 scripts/build-env.example.sh 为
@@ -35,5 +35,6 @@ echo "==> [3/3] 取回安装包"
 mkdir -p "$DIST_DIR"
 scp "$REMOTE_HOST:$REMOTE_DIR_FWD/dist-desktop/*.exe" "$DIST_DIR/" || \
   echo "警告：未取回 exe（检查远端构建日志）"
+node scripts/prune-release-artifacts.js
 ls -lh "$DIST_DIR" | head -10
 echo "完成。dist-desktop/ 下 Setup exe 即 Windows 安装包（未签名，首次运行选「仍要运行」）。"

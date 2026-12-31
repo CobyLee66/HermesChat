@@ -23,6 +23,7 @@
 - **版本号不随每次提交自动递增**：版本体系（Semver；package.json / Android versionName+versionCode / iOS MARKETING_VERSION 三处同批对齐；CHANGELOG 归档；git 打 `vX.Y.Z` tag）见 PROGRESS.md 头部。
 - **升级触发规则（2026-10-07 起）**：每完成一个功能单元后，对照 CHANGELOG `[Unreleased]` 与上个 tag 评估——若相比上一版本已积累**新功能或重要修复（改动较大）**，**主动建议用户升级版本号并出 Release**，由用户拍板；用户确认后发版流程 = 三处版本号同批修改 + CHANGELOG 归档为新版本段 + 打 tag + 三端出包 + GitHub Release 挂产物 + README 双语下载链接同步更新。
 - 出包串行纪律：两个远程构建脚本（`build-desktop-remote.sh` / `build-android-remote.sh`）共用一台构建机（npm ci 互踩），**必须串行执行**；mac 包本机构建可与远程构建并行。
+- **本地产物保留规则（2026-12-31 起）**：`dist/` 与 `dist-desktop/` 按 Android / Windows / macOS 平台独立保留「当前 `package.json` 版本 + 最近两个旧版本」。同版本的 DMG 与 blockmap、EXE 的空格名与 hyphen 名副本属于同一版本组。只删除明确带版本号的 APK / DMG / EXE / 构建日志及 `release-<version>` 目录，未版本化工作产物和构建元数据不参与清理。各构建与远程取回脚本成功后必须执行 `node scripts/prune-release-artifacts.js`；手动预览用 `node scripts/prune-release-artifacts.js --dry-run`，不得为清理而使用 `git clean` 或整目录删除。
 
 ## 敏感信息纪律（开源仓库）
 

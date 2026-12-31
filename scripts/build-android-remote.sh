@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-android-remote.sh [debug|release]   —— 在本机一键驱动远端构建机出 Android APK
 # 流程：本地改动推送 GitHub -> 构建机 git pull -> 远端执行 scripts/build-android.sh（构建+安装）
-#       -> APK 取回 dist/。本机无 Android 工具链时使用此脚本。
+#       -> APK 取回 dist/ 并清理超龄旧版本。本机无 Android 工具链时使用此脚本。
 #
 # ⚠ 构建机主机名等本机信息不入库：复制 scripts/build-env.example.sh 为
 #   scripts/build-env.sh 并填写（该文件已 gitignore），或直接用环境变量覆盖。
@@ -77,4 +77,5 @@ echo "==> [3/3] 取回 APK"
 mkdir -p "$DIST_DIR"
 scp "$REMOTE_HOST:$REMOTE_DIR_FWD/$APK_FWD" "$DIST_DIR/$APK_NAME"
 ls -lh "$DIST_DIR/$APK_NAME"
+node scripts/prune-release-artifacts.js
 echo "完成。如需重新安装到手机：在构建机本机执行 scripts/install-android.sh（本机 adb 直装）"
