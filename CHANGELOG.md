@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Creating a session with per-profile default model settings no longer fails with `invalid_params` on canonical gateways: the adapter now maps the legacy `reasoning_effort` option to canonical `reasoning` while preserving the standalone request format.
+- Follow profile default now keeps the blue active style after saving a default; only the Set default button enters the gray saved state.
 
 ## [0.3.0] - 2026-12-31
 

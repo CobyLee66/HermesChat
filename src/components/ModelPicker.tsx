@@ -359,20 +359,13 @@ function ListBody({
               accessibilityLabel={t('model.clearDefault')}
               style={[
                 styles.footerDefaultButton,
-                isDefault ? styles.footerDefaultButtonSaved : null,
                 !canConfirm || !pending?.model || !pending.provider
                   ? styles.defaultButtonDisabled
                   : null,
               ]}
               disabled={!canConfirm || !pending?.model || !pending.provider}
               onPress={() => clearDefault(profile)}>
-              <Text
-                style={[
-                  styles.footerDefaultButtonText,
-                  isDefault ? styles.footerDefaultButtonTextSaved : null,
-                ]}>
-                {t('model.clearDefault')}
-              </Text>
+              <Text style={styles.footerDefaultButtonText}>{t('model.clearDefault')}</Text>
             </TouchableOpacity>
           ) : null}
           <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">

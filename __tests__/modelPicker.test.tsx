@@ -12,9 +12,11 @@
  */
 
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 
 import {ModelPicker, type ModelPickerData} from '../src/components/ModelPicker';
+import {Colors} from '../src/components/theme';
 import {useModelPreferencesStore} from '../src/store/modelPreferences';
 
 beforeEach(() => {
@@ -479,12 +481,14 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
       ),
     ).toEqual(['model-set-default', 'model-clear-default', 'model-default-summary']);
     expect(JSON.stringify(h.tree.toJSON())).toContain('跟随 Profile 默认');
-    const setDefaultButton = pressable(h.tree, 'model-set-default');
     const clearDefaultButton = pressable(h.tree, 'model-clear-default');
-    expect(clearDefaultButton.props.style).toEqual(setDefaultButton.props.style);
-    expect(clearDefaultButton.props.children.props.style).toEqual(
-      setDefaultButton.props.children.props.style,
-    );
+    expect(StyleSheet.flatten(clearDefaultButton.props.style)).toMatchObject({
+      backgroundColor: Colors.card,
+      borderColor: Colors.accent,
+    });
+    expect(
+      StyleSheet.flatten(clearDefaultButton.props.children.props.style).color,
+    ).toBe(Colors.accentDark);
 
     press(h.tree, 'model-clear-default');
     expect(useModelPreferencesStore.getState().defaultsByProfile.main).toBeUndefined();
