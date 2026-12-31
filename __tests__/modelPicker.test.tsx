@@ -470,9 +470,19 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
     expect(h.onPickReasoning).not.toHaveBeenCalled();
     expect(h.onClose).not.toHaveBeenCalled();
     expect(JSON.stringify(h.tree.toJSON())).toContain('默认：m2 · high');
+    const defaultFooter = h.tree.root.findAll(
+      node => node.props?.testID === 'model-default-footer',
+    )[0];
+    expect(
+      defaultFooter.props.children.map(
+        (child: {props?: {testID?: string}}) => child.props?.testID,
+      ),
+    ).toEqual(['model-set-default', 'model-clear-default', 'model-default-summary']);
+    expect(JSON.stringify(h.tree.toJSON())).toContain('跟随 Profile 默认');
 
     press(h.tree, 'model-clear-default');
     expect(useModelPreferencesStore.getState().defaultsByProfile.main).toBeUndefined();
+    expect(count(h.tree, 'model-clear-default')).toBe(0);
     expect(JSON.stringify(h.tree.toJSON())).toContain('默认：跟随 Hermes profile 配置');
   });
 });

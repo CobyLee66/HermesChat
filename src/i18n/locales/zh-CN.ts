@@ -248,7 +248,7 @@ export const zhCN: Record<MessageKey, string> = {
   'model.defaultInherited': '默认：跟随 Hermes profile 配置',
   'model.setDefault': '设为默认',
   'model.defaultSaved': '已设为默认',
-  'model.clearDefault': '恢复跟随',
+  'model.clearDefault': '跟随 Profile 默认',
   'model.favoriteAdd': '收藏并置顶 {model}',
   'model.favoriteRemove': '取消收藏 {model}',
 

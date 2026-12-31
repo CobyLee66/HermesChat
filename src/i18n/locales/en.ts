@@ -273,7 +273,7 @@ export const en = {
   'model.defaultInherited': 'Default: Hermes profile settings',
   'model.setDefault': 'Set default',
   'model.defaultSaved': 'Default saved',
-  'model.clearDefault': 'Use profile settings',
+  'model.clearDefault': 'Follow profile default',
   'model.favoriteAdd': 'Pin {model} to favorites',
   'model.favoriteRemove': 'Remove {model} from favorites',
 

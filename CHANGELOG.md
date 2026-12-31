@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Per-profile default model settings now use the model picker footer, with a Set default button beside the current default model and thinking-level summary instead of a separate card above the model list.
+- Per-profile default model settings now use the model picker footer, with Set default and Follow profile default buttons beside the current default model and thinking-level summary instead of a separate card above the model list.
 
 ### Fixed
 

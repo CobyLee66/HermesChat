@@ -333,7 +333,7 @@ function ListBody({
         </>
       )}
       <View style={styles.footer}>
-        <View style={styles.footerDefaultGroup}>
+        <View style={styles.footerDefaultGroup} testID="model-default-footer">
           <TouchableOpacity
             testID="model-set-default"
             accessibilityRole="button"
@@ -352,14 +352,6 @@ function ListBody({
               {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
             </Text>
           </TouchableOpacity>
-          <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">
-            {defaultSelection
-              ? t('model.defaultSummary', {
-                  model: defaultSelection.model,
-                  reasoning: defaultSelection.reasoning,
-                })
-              : t('model.defaultInherited')}
-          </Text>
           {defaultSelection ? (
             <TouchableOpacity
               testID="model-clear-default"
@@ -370,6 +362,14 @@ function ListBody({
               <Text style={styles.footerDefaultClearText}>{t('model.clearDefault')}</Text>
             </TouchableOpacity>
           ) : null}
+          <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">
+            {defaultSelection
+              ? t('model.defaultSummary', {
+                  model: defaultSelection.model,
+                  reasoning: defaultSelection.reasoning,
+                })
+              : t('model.defaultInherited')}
+          </Text>
         </View>
         <View style={styles.footerActions}>
           <TouchableOpacity
@@ -544,9 +544,14 @@ const styles = StyleSheet.create({
   footerDefaultClear: {
     minHeight: 36,
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: Colors.fillSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.fillBorder,
   },
-  footerDefaultClearText: {fontSize: 11, color: Colors.textSecondary},
+  footerDefaultClearText: {fontSize: 12, color: Colors.textSecondary, fontWeight: '600'},
   defaultButtonDisabled: {opacity: 0.45},
   modelSection: {marginTop: 8},
   providerHeader: {
