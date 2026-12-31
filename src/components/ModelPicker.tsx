@@ -357,9 +357,22 @@ function ListBody({
               testID="model-clear-default"
               accessibilityRole="button"
               accessibilityLabel={t('model.clearDefault')}
-              style={styles.footerDefaultClear}
+              style={[
+                styles.footerDefaultButton,
+                isDefault ? styles.footerDefaultButtonSaved : null,
+                !canConfirm || !pending?.model || !pending.provider
+                  ? styles.defaultButtonDisabled
+                  : null,
+              ]}
+              disabled={!canConfirm || !pending?.model || !pending.provider}
               onPress={() => clearDefault(profile)}>
-              <Text style={styles.footerDefaultClearText}>{t('model.clearDefault')}</Text>
+              <Text
+                style={[
+                  styles.footerDefaultButtonText,
+                  isDefault ? styles.footerDefaultButtonTextSaved : null,
+                ]}>
+                {t('model.clearDefault')}
+              </Text>
             </TouchableOpacity>
           ) : null}
           <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">
@@ -541,17 +554,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: Colors.textSecondary,
   },
-  footerDefaultClear: {
-    minHeight: 36,
-    justifyContent: 'center',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    backgroundColor: Colors.fillSubtle,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.fillBorder,
-  },
-  footerDefaultClearText: {fontSize: 12, color: Colors.textSecondary, fontWeight: '600'},
   defaultButtonDisabled: {opacity: 0.45},
   modelSection: {marginTop: 8},
   providerHeader: {

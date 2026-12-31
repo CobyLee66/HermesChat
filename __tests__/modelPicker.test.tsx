@@ -479,6 +479,12 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
       ),
     ).toEqual(['model-set-default', 'model-clear-default', 'model-default-summary']);
     expect(JSON.stringify(h.tree.toJSON())).toContain('跟随 Profile 默认');
+    const setDefaultButton = pressable(h.tree, 'model-set-default');
+    const clearDefaultButton = pressable(h.tree, 'model-clear-default');
+    expect(clearDefaultButton.props.style).toEqual(setDefaultButton.props.style);
+    expect(clearDefaultButton.props.children.props.style).toEqual(
+      setDefaultButton.props.children.props.style,
+    );
 
     press(h.tree, 'model-clear-default');
     expect(useModelPreferencesStore.getState().defaultsByProfile.main).toBeUndefined();
