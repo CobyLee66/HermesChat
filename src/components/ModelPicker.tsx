@@ -7,22 +7,26 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 
 import type {ModelOptionsResult, ModelProviderRow} from '../rpc/types';
-import {REASONING_LEVELS} from '../rpc/slash';
 import {useT} from '../i18n';
+import {useModelPreferencesStore} from '../store/modelPreferences';
+import {
+  nearestReasoningLevel,
+  sameModelIdentity,
+  supportedReasoningLevels,
+} from '../utils/modelOptions';
 import {Colors} from './theme';
 
-/** ModelPicker 的加载结果：模型分组 + 当前思考等级。 */
 export interface ModelPickerData {
   models: ModelOptionsResult;
-  /** 当前生效思考等级（config.get reasoning 的 value；'' = 读取失败/老服务端，仅影响当前态高亮） */
+  /** 当前生效思考等级（config.get reasoning 的 value；'' = 读取失败/老服务端） */
   reasoning: string;
 }
 
-/** 待确认的选择：点选只改这里，点「确定」才回调（config.set 由调用方发）。 */
 interface PendingSelection {
   model: string;
   provider: string;
@@ -31,38 +35,31 @@ interface PendingSelection {
 
 interface Props {
   visible: boolean;
+  profile: string;
   onClose: () => void;
-  /** 拉取 model.options + 当前思考等级（由调用方接 RPC） */
   load: () => Promise<ModelPickerData>;
-  /** 确认且模型/Provider 有变化后回调（config.set 由调用方发） */
   onPick: (model: string, provider: string) => void;
-  /** 确认且思考等级有变化后回调（config.set 由调用方发） */
   onPickReasoning: (level: string) => void;
 }
 
-/**
- * 模型切换弹层：原生 bottom sheet；web/桌面为居中对话框。按 provider 分组，
- * 顶部带思考等级区。
- *
- * 两步交互（2026-10-18 用户要求）：点模型行 / 思考等级只改本地选择（✓ 与
- * accent 高亮随之移动），弹窗不关、不发 RPC；点底部「确定」才按实际改动项
- * 回调并关窗，「取消」/ 点背景 / Android 返回只关窗不写入。
- */
-export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: Props) {
+/** 模型与思考等级的两步选择；收藏和 profile 默认值只写本地偏好。 */
+export function ModelPicker({
+  visible,
+  profile,
+  onClose,
+  load,
+  onPick,
+  onPickReasoning,
+}: Props) {
   const [data, setData] = useState<ModelPickerData | null>(null);
   const [pending, setPending] = useState<PendingSelection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const centered = Platform.OS === 'web';
 
-  // load 经 ref 取最新引用：父级在流式期间高频重渲染会产生新内联引用，
-  // 绝不能让引用变化重触发加载（每次触发 = model.options + config.get 两个
-  // RPC，model.options 服务端是秒级长任务，风暴会把它打到超时）
   const loadRef = useRef(load);
   loadRef.current = load;
-  // 代次守卫：只有最新一次加载的结果允许落地（慢响应不覆写、关弹后不 setState）
   const seqRef = useRef(0);
-  // 确认守卫：连点「确定」不重复下发；每次打开弹窗时复位
   const committedRef = useRef(false);
 
   useEffect(() => {
@@ -78,7 +75,6 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
       .then(d => {
         if (seqRef.current === seq) {
           setData(d);
-          // 每次打开都从服务端当前值重置选择（上次未确认的选择不保留）
           setPending({
             model: d.models.model ?? '',
             provider: d.models.provider ?? '',
@@ -101,19 +97,27 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
   const rows = (data?.models.providers ?? []).filter(
     p => (p.models?.length ?? 0) > 0 || p.is_current,
   );
-  // 服务端 canonical 顺序把用户自定义 provider 固定排最后；这里稳定分区提到前面
   const providers = [
     ...rows.filter(p => p.is_user_defined),
     ...rows.filter(p => !p.is_user_defined),
   ];
 
-  // 选择只改本地 pending，不发 RPC、不关窗
   const selectModel = (model: string, provider: string) =>
-    setPending(p => (p ? {...p, model, provider} : p));
+    setPending(p => {
+      if (!p || !data) {
+        return p;
+      }
+      const levels = supportedReasoningLevels(data.models, provider, model);
+      return {
+        ...p,
+        model,
+        provider,
+        reasoning: nearestReasoningLevel(p.reasoning, levels),
+      };
+    });
   const selectReasoning = (reasoning: string) =>
     setPending(p => (p ? {...p, reasoning} : p));
 
-  // 加载中/失败时禁用确认，避免用上一次打开残留的数据误提交
   const canConfirm = !loading && !error && data !== null && pending !== null;
 
   const confirm = () => {
@@ -121,7 +125,6 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
       return;
     }
     committedRef.current = true;
-    // 比较含 provider：同名模型换 provider 也算改动；各项只在真有变化时下发
     const modelChanged =
       pending.model !== (data.models.model ?? '') ||
       pending.provider !== (data.models.provider ?? '');
@@ -136,7 +139,9 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
 
   const body = (
     <ListBody
+      models={data?.models ?? null}
       providers={providers}
+      profile={profile}
       pending={pending}
       loading={loading}
       error={error}
@@ -155,9 +160,14 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
       animationType={centered ? 'fade' : 'slide'}
       onRequestClose={onClose}>
       {centered ? (
-        <TouchableOpacity style={styles.centerBackdrop} activeOpacity={1} onPress={onClose}>
-          <View style={[styles.card, styles.centerCard]}>{body}</View>
-        </TouchableOpacity>
+        <View style={styles.centerBackdrop}>
+          <TouchableWithoutFeedback onPress={onClose}>
+            <View style={StyleSheet.absoluteFill} />
+          </TouchableWithoutFeedback>
+          <View style={[styles.card, styles.centerCard, styles.modalCardOnTop]}>
+            {body}
+          </View>
+        </View>
       ) : (
         <>
           <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
@@ -171,9 +181,10 @@ export function ModelPicker({visible, onClose, load, onPick, onPickReasoning}: P
   );
 }
 
-/** 弹层内容（列表/加载/错误 + 底部取消/确定），sheet 与居中卡共用。 */
 function ListBody({
+  models,
   providers,
+  profile,
   pending,
   loading,
   error,
@@ -183,7 +194,9 @@ function ListBody({
   onConfirm,
   onCancel,
 }: {
+  models: ModelOptionsResult | null;
   providers: ModelProviderRow[];
+  profile: string;
   pending: PendingSelection | null;
   loading: boolean;
   error: string | null;
@@ -194,6 +207,41 @@ function ListBody({
   onCancel: () => void;
 }) {
   const t = useT();
+  const favorites = useModelPreferencesStore(s => s.favorites);
+  const defaultSelection = useModelPreferencesStore(
+    s => s.defaultsByProfile[profile] ?? null,
+  );
+  const toggleFavorite = useModelPreferencesStore(s => s.toggleFavorite);
+  const setDefault = useModelPreferencesStore(s => s.setDefault);
+  const clearDefault = useModelPreferencesStore(s => s.clearDefault);
+  const levels =
+    models && pending
+      ? supportedReasoningLevels(models, pending.provider, pending.model)
+      : [];
+  const favoriteRows = favorites.flatMap(identity => {
+    const provider = models?.providers.find(p => p.slug === identity.provider);
+    return provider?.models.includes(identity.model)
+      ? [{identity, provider}]
+      : [];
+  });
+
+  const saveDefault = () => {
+    if (!models || !pending || !pending.model || !pending.provider) {
+      return;
+    }
+    const reasoning = nearestReasoningLevel(pending.reasoning, levels);
+    if (reasoning !== pending.reasoning) {
+      onSelectReasoning(reasoning);
+    }
+    setDefault(profile, {...pending, reasoning});
+  };
+  const isDefault = Boolean(
+    defaultSelection &&
+      pending &&
+      sameModelIdentity(defaultSelection, pending) &&
+      defaultSelection.reasoning === pending.reasoning,
+  );
+
   return (
     <>
       <Text style={styles.title}>{t('model.switchTitle')}</Text>
@@ -202,66 +250,128 @@ function ListBody({
       ) : error ? (
         <Text style={styles.error}>{t('model.loadFailed', {error})}</Text>
       ) : (
-        // RN/RNW 的 ScrollView 基础样式自带 flexShrink:1：长列表在此收缩滚动，
-        // 底部按钮作为兄弟节点始终钉在卡底（长列表视口断言见 web 冒烟）
-        <ScrollView style={styles.list}>
-          <Text style={styles.providerHeader}>{t('model.reasoningTitle')}</Text>
-          <View style={styles.chipRow}>
-            {REASONING_LEVELS.map(lv => {
-              // 等级名是协议词，原文展示（与顶栏 reasoning_effort 口径一致）
-              const active = lv === pending?.reasoning;
-              return (
-                <TouchableOpacity
-                  key={lv}
-                  testID={`reasoning-chip-${lv}`}
-                  style={[styles.chip, active ? styles.chipActive : null]}
-                  onPress={() => onSelectReasoning(lv)}>
-                  <Text
-                    style={[styles.chipText, active ? styles.chipTextActive : null]}>
-                    {lv}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {providers.map((p: ModelProviderRow) => (
-            <View key={p.slug}>
-              <Text style={styles.providerHeader}>
-                {p.name}
-                {p.is_current ? t('chat.currentModel') : ''}
+        <>
+          <View style={styles.reasoningPanel} testID="model-reasoning-panel">
+            <View style={styles.sectionHeadingRow}>
+              <Text style={styles.sectionTitle}>{t('model.reasoningTitle')}</Text>
+              <Text style={styles.reasoningModel} numberOfLines={1}>
+                {pending?.model ?? ''}
               </Text>
-              {(p.models ?? []).slice(0, 30).map(m => {
-                // ✓ 跟随待确认的选择（初始值 = 服务端当前模型），而「（当前）」
-                // 标签仍表示服务端当前生效值
-                const selected = pending?.model === m && pending?.provider === p.slug;
+            </View>
+            <View style={styles.chipRow}>
+              {levels.map(level => {
+                const active = level === pending?.reasoning;
                 return (
                   <TouchableOpacity
-                    key={`${p.slug}/${m}`}
-                    testID={`model-row-${p.slug}/${m}`}
-                    style={[styles.modelRow, selected ? styles.modelRowSelected : null]}
-                    onPress={() => onSelectModel(m, p.slug)}>
-                    <Text
-                      style={[
-                        styles.modelName,
-                        selected ? styles.modelSelected : null,
-                      ]}>
-                      {m}
+                    key={level}
+                    testID={`reasoning-chip-${level}`}
+                    accessibilityRole="button"
+                    accessibilityState={{selected: active}}
+                    style={[styles.chip, active ? styles.chipActive : null]}
+                    onPress={() => onSelectReasoning(level)}>
+                    <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
+                      {level}
                     </Text>
-                    {selected ? <Text style={styles.check}>✓</Text> : null}
                   </TouchableOpacity>
                 );
               })}
-              {(p.total_models ?? 0) > (p.models?.length ?? 0) ? (
-                <Text style={styles.more}>
-                  {t('model.more', {count: p.total_models ?? 0})}
-                </Text>
-              ) : null}
             </View>
-          ))}
-          {providers.length === 0 ? (
-            <Text style={styles.error}>{t('model.empty')}</Text>
-          ) : null}
-        </ScrollView>
+          </View>
+
+          <ScrollView style={styles.list} testID="model-options-scroll">
+            <View style={styles.defaultCard}>
+              <Text style={styles.defaultTitle}>{t('model.defaultTitle')}</Text>
+              <Text style={styles.defaultProfile}>{t('model.defaultProfile', {profile})}</Text>
+              <Text style={styles.defaultValue} numberOfLines={2}>
+                {defaultSelection
+                  ? `${defaultSelection.model} · ${defaultSelection.reasoning}`
+                  : t('model.defaultInherited')}
+              </Text>
+              <View style={styles.defaultActions}>
+                <TouchableOpacity
+                  testID="model-set-default"
+                  accessibilityRole="button"
+                  style={[
+                    styles.defaultSetButton,
+                    isDefault ? styles.defaultSetButtonSaved : null,
+                    !pending?.model || !pending.provider
+                      ? styles.defaultButtonDisabled
+                      : null,
+                  ]}
+                  disabled={!pending?.model || !pending.provider}
+                  onPress={saveDefault}>
+                  <Text
+                    style={[
+                      styles.defaultSetText,
+                      isDefault ? styles.defaultSetTextSaved : null,
+                    ]}>
+                    {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
+                  </Text>
+                </TouchableOpacity>
+                {defaultSelection ? (
+                  <TouchableOpacity
+                    testID="model-clear-default"
+                    accessibilityRole="button"
+                    style={styles.defaultClearButton}
+                    onPress={() => clearDefault(profile)}>
+                    <Text style={styles.defaultClearText}>{t('model.clearDefault')}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+
+            {favoriteRows.length > 0 ? (
+              <View style={styles.modelSection}>
+                <Text style={styles.providerHeader}>{t('model.favoritesTitle')}</Text>
+                {favoriteRows.map(({identity, provider}) => (
+                  <ModelRow
+                    key={`${identity.provider}/${identity.model}`}
+                    provider={provider}
+                    model={identity.model}
+                    selected={
+                      pending?.model === identity.model &&
+                      pending?.provider === identity.provider
+                    }
+                    favorite
+                    favoriteSection
+                    onSelect={onSelectModel}
+                    onToggleFavorite={toggleFavorite}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {providers.map(provider => (
+              <View key={provider.slug} style={styles.modelSection}>
+                <Text style={styles.providerHeader}>
+                  {provider.name}
+                  {provider.is_current ? t('chat.currentModel') : ''}
+                </Text>
+                {(provider.models ?? []).slice(0, 30).map(model => (
+                  <ModelRow
+                    key={`${provider.slug}/${model}`}
+                    provider={provider}
+                    model={model}
+                    selected={pending?.model === model && pending?.provider === provider.slug}
+                    favorite={favorites.some(
+                      row => row.provider === provider.slug && row.model === model,
+                    )}
+                    onSelect={onSelectModel}
+                    onToggleFavorite={toggleFavorite}
+                  />
+                ))}
+                {(provider.total_models ?? 0) > (provider.models?.length ?? 0) ? (
+                  <Text style={styles.more}>
+                    {t('model.more', {count: provider.total_models ?? 0})}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+            {providers.length === 0 ? (
+              <Text style={styles.error}>{t('model.empty')}</Text>
+            ) : null}
+          </ScrollView>
+        </>
       )}
       <View style={styles.footer}>
         <TouchableOpacity
@@ -273,10 +383,7 @@ function ListBody({
         </TouchableOpacity>
         <TouchableOpacity
           testID="model-picker-confirm"
-          style={[
-            styles.footerBtnPrimary,
-            canConfirm ? null : styles.footerBtnPrimaryDisabled,
-          ]}
+          style={[styles.footerBtnPrimary, canConfirm ? null : styles.footerBtnPrimaryDisabled]}
           activeOpacity={0.8}
           disabled={!canConfirm}
           onPress={onConfirm}>
@@ -284,6 +391,54 @@ function ListBody({
         </TouchableOpacity>
       </View>
     </>
+  );
+}
+
+function ModelRow({
+  provider,
+  model,
+  selected,
+  favorite,
+  favoriteSection = false,
+  onSelect,
+  onToggleFavorite,
+}: {
+  provider: ModelProviderRow;
+  model: string;
+  selected: boolean;
+  favorite: boolean;
+  favoriteSection?: boolean;
+  onSelect: (model: string, provider: string) => void;
+  onToggleFavorite: (provider: string, model: string) => void;
+}) {
+  const t = useT();
+  return (
+    <View style={[styles.modelRow, selected ? styles.modelRowSelected : null]}>
+      <TouchableOpacity
+        testID={`${favoriteSection ? 'favorite-' : ''}model-row-${provider.slug}/${model}`}
+        accessibilityRole="button"
+        accessibilityState={{selected}}
+        style={styles.modelSelect}
+        onPress={() => onSelect(model, provider.slug)}>
+        <Text style={[styles.modelName, selected ? styles.modelSelected : null]}>
+          {model}
+        </Text>
+        {selected ? <Text style={styles.check}>✓</Text> : null}
+      </TouchableOpacity>
+      <TouchableOpacity
+        testID={`${favoriteSection ? 'favorite-' : ''}model-favorite-${provider.slug}/${model}`}
+        accessibilityRole="button"
+        accessibilityLabel={t(favorite ? 'model.favoriteRemove' : 'model.favoriteAdd', {
+          model,
+        })}
+        style={styles.favoriteButton}
+        hitSlop={6}
+        onPress={() => onToggleFavorite(provider.slug, model)}>
+        <Text style={[styles.favoriteIcon, favorite ? styles.favoriteIconActive : null]}>
+          {favorite ? '★' : '☆'}
+        </Text>
+      </TouchableOpacity>
+    </View>
   );
 }
 
@@ -295,22 +450,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  card: {
-    backgroundColor: Colors.card,
-    paddingBottom: 24,
-  },
+  card: {backgroundColor: Colors.card, paddingBottom: 16},
   centerCard: {
     borderRadius: 12,
-    width: 480,
-    maxWidth: '86%',
-    maxHeight: '70%',
+    width: 560,
+    maxWidth: '90%',
+    maxHeight: '80%',
+    overflow: 'hidden',
   },
+  modalCardOnTop: {position: 'relative'},
   sheet: {
     backgroundColor: Colors.card,
     borderTopLeftRadius: 14,
     borderTopRightRadius: 14,
-    maxHeight: '70%',
-    paddingBottom: 24,
+    maxHeight: '82%',
+    paddingBottom: 16,
   },
   handle: {
     alignSelf: 'center',
@@ -327,51 +481,110 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 12,
   },
-  loading: {marginVertical: 24},
+  loading: {marginVertical: 48},
   error: {
     color: Colors.danger,
     textAlign: 'center',
     marginVertical: 20,
     paddingHorizontal: 16,
   },
-  list: {paddingHorizontal: 16},
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingHorizontal: 8,
-    marginBottom: 4,
+  reasoningPanel: {
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.card,
   },
+  sectionHeadingRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  sectionTitle: {fontSize: 13, fontWeight: '600', color: Colors.textSecondary},
+  reasoningModel: {flex: 1, fontSize: 12, color: Colors.textSecondary, textAlign: 'right'},
+  chipRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10},
   chip: {
-    borderRadius: 14,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    backgroundColor: Colors.fill,
+    minHeight: 36,
+    justifyContent: 'center',
+    borderRadius: 18,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
+    backgroundColor: Colors.fillSubtle,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.fillBorder,
   },
   chipActive: {backgroundColor: Colors.accent, borderColor: Colors.accent},
   chipText: {fontSize: 13, color: Colors.text},
   chipTextActive: {color: '#FFFFFF', fontWeight: '600'},
+  list: {flexShrink: 1, paddingHorizontal: 16},
+  defaultCard: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.fillSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+  },
+  defaultTitle: {fontSize: 13, fontWeight: '600', color: Colors.text},
+  defaultProfile: {fontSize: 12, color: Colors.textSecondary, marginTop: 3},
+  defaultValue: {fontSize: 13, color: Colors.textSecondary, marginTop: 8},
+  defaultActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10},
+  defaultSetButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: Colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.accent,
+  },
+  defaultSetButtonSaved: {backgroundColor: Colors.fill, borderColor: Colors.border},
+  defaultSetText: {fontSize: 12, color: Colors.accentDark, fontWeight: '600'},
+  defaultSetTextSaved: {color: Colors.textSecondary},
+  defaultClearButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  defaultClearText: {fontSize: 12, color: Colors.textSecondary},
+  defaultButtonDisabled: {opacity: 0.45},
+  modelSection: {marginTop: 8},
   providerHeader: {
     fontSize: 13,
     fontWeight: '600',
     color: Colors.textSecondary,
-    marginTop: 12,
+    marginTop: 8,
     marginBottom: 4,
+    paddingHorizontal: 4,
   },
   modelRow: {
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
     borderRadius: 8,
+    paddingLeft: 4,
   },
   modelRowSelected: {backgroundColor: Colors.fill},
+  modelSelect: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+  },
   modelName: {fontSize: 15, color: Colors.text, flex: 1},
-  modelSelected: {color: Colors.accent, fontWeight: '600'},
-  check: {color: Colors.accent, fontSize: 15},
-  more: {fontSize: 12, color: Colors.textSecondary, paddingHorizontal: 8},
+  modelSelected: {color: Colors.accentDark, fontWeight: '600'},
+  check: {color: Colors.accentDark, fontSize: 15, marginLeft: 8},
+  favoriteButton: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  favoriteIcon: {fontSize: 22, color: Colors.textSecondary},
+  favoriteIconActive: {color: Colors.favorite},
+  more: {fontSize: 12, color: Colors.textSecondary, paddingHorizontal: 8, paddingBottom: 6},
   footer: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -383,6 +596,8 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.border,
   },
   footerBtn: {
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 18,
@@ -391,6 +606,8 @@ const styles = StyleSheet.create({
   },
   footerBtnText: {fontSize: 14, color: Colors.textSecondary},
   footerBtnPrimary: {
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 18,

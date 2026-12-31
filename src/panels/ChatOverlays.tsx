@@ -189,6 +189,7 @@ export function ChatOverlays({
 
       <ModelPicker
         visible={state.modelPickerVisible}
+        profile={profile}
         onClose={() => setState({modelPickerVisible: false})}
         load={loadModelPicker}
         onPick={(model, provider) => {

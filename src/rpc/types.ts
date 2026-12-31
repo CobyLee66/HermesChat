@@ -233,6 +233,14 @@ export interface ProfileAsset {
   data?: string;
 }
 
+export interface ModelCapabilities {
+  reasoning?: boolean;
+  can_disable_reasoning?: boolean | null;
+  /** 模型明确支持的思考等级；缺省/空数组 = 未声明，沿用完整等级阶梯 */
+  reasoning_efforts?: string[] | null;
+  [key: string]: unknown;
+}
+
 export interface ModelProviderRow {
   slug: string;
   name: string;
@@ -243,6 +251,8 @@ export interface ModelProviderRow {
   total_models?: number;
   authenticated?: boolean;
   featured_models?: string[];
+  aliases?: string[];
+  capabilities?: Record<string, ModelCapabilities> | null;
   [key: string]: unknown;
 }
 

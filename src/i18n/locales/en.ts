@@ -268,6 +268,15 @@ export const en = {
   'model.empty': 'No models available',
   'model.more': '… {count} total',
   'model.reasoningTitle': 'Thinking level',
+  'model.favoritesTitle': 'Favorites',
+  'model.defaultTitle': 'New session defaults',
+  'model.defaultProfile': 'For new sessions in {profile}',
+  'model.defaultInherited': 'Using Hermes profile settings',
+  'model.setDefault': 'Use selected model & level',
+  'model.defaultSaved': 'Saved as default',
+  'model.clearDefault': 'Reset',
+  'model.favoriteAdd': 'Pin {model} to favorites',
+  'model.favoriteRemove': 'Remove {model} from favorites',
 
   // ── Markdown 复制菜单（web） ──
   'md.copySelection': 'Copy selection',

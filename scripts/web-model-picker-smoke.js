@@ -31,7 +31,7 @@ const VIEW = {width: 900, height: 900};
 const TITLE = '模型弹窗冒烟';
 const CONN_NAME = '冒烟直连E';
 /** 流式窗口：30 × 400ms ≈ 12s，足够覆盖「发消息 → 回列表 → 新建 → 开弹窗」 */
-const STREAM = {chunks: 30, intervalMs: 400};
+const STREAM = {chunks: 60, intervalMs: 400};
 
 const EXE = chromium.executablePath();
 if (!fs.existsSync(EXE)) {
@@ -168,6 +168,24 @@ async function main() {
       await page.getByText('mock-model-pro', {exact: true}).isVisible(),
       '模型行 mock-model-pro 可见',
     );
+    check(
+      await page.locator('[data-testid="model-reasoning-panel"]').isVisible(),
+      '思考等级作为独立固定区域显示',
+    );
+
+    await page.locator('[data-testid="model-favorite-mock/mock-model-pro"]').click();
+    check(
+      await page.locator('[data-testid="favorite-model-row-mock/mock-model-pro"]').isVisible(),
+      '星标模型进入收藏置顶分组',
+    );
+    const favoritePrefs = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('hermes.modelPreferences.v1') || '{}'),
+    );
+    check(
+      favoritePrefs.favorites?.[0]?.provider === 'mock' &&
+        favoritePrefs.favorites?.[0]?.model === 'mock-model-pro',
+      '收藏立即写入本地持久化',
+    );
 
     // 弹窗保持打开 ~2.5s（流式仍在继续），统计期间的 RPC 次数
     await page.waitForTimeout(2500);
@@ -231,6 +249,13 @@ async function main() {
         .count()) === 1,
       '✓ 移到待确认的模型行',
     );
+    check(
+      (await page.locator('[data-testid="reasoning-chip-medium"]').count()) === 0 &&
+        (await page.locator('[data-testid="reasoning-chip-ultra"]').count()) === 0 &&
+        (await page.locator('[data-testid="reasoning-chip-low"]').count()) === 1 &&
+        (await page.locator('[data-testid="reasoning-chip-high"]').count()) === 1,
+      '思考等级只显示所选模型声明的 none/low/high',
+    );
 
     // 点思考等级：只选中，不发 config.set、弹窗不关
     await page.locator('[data-testid="reasoning-chip-high"]').click();
@@ -240,6 +265,53 @@ async function main() {
       '点选思考等级不发 config.set',
     );
     check(await pickerOpen(), '点选思考等级后弹窗仍打开');
+
+    await page.locator('[data-testid="model-set-default"]').click();
+    const defaultPrefs = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('hermes.modelPreferences.v1') || '{}'),
+    );
+    check(
+      defaultPrefs.defaultsByProfile?.mock?.model === 'mock-model-pro' &&
+        defaultPrefs.defaultsByProfile?.mock?.provider === 'mock' &&
+        defaultPrefs.defaultsByProfile?.mock?.reasoning === 'high',
+      '所选模型与思考等级保存为当前 profile 默认值',
+    );
+    check(
+      modelSetCount() === modelSetBefore &&
+        reasoningSetCount() === reasoningSetBefore &&
+        (await pickerOpen()),
+      '设为默认不应用当前会话、不关闭弹窗',
+    );
+
+    await page.waitForTimeout(350);
+    await page.screenshot({
+      path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-desktop-top.png'),
+    });
+    const reasoningBoxBefore = await page
+      .locator('[data-testid="model-reasoning-panel"]')
+      .boundingBox();
+    const scrollMetrics = await page
+      .locator('[data-testid="model-options-scroll"]')
+      .evaluate(el => {
+        el.scrollTop = el.scrollHeight;
+        el.dispatchEvent(new Event('scroll', {bubbles: true}));
+        return {scrollTop: el.scrollTop, scrollHeight: el.scrollHeight};
+      });
+    await page.waitForTimeout(250);
+    const reasoningBoxAfter = await page
+      .locator('[data-testid="model-reasoning-panel"]')
+      .boundingBox();
+    check(
+      scrollMetrics.scrollTop > 0 &&
+        !!reasoningBoxBefore &&
+        !!reasoningBoxAfter &&
+        Math.abs(reasoningBoxBefore.y - reasoningBoxAfter.y) < 2,
+      `模型列表滚动后思考等级区保持固定（scrollTop=${scrollMetrics.scrollTop}）`,
+    );
+    fs.mkdirSync(path.join(ROOT, 'docs', 'screenshots'), {recursive: true});
+    await page.screenshot({
+      path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-desktop.png'),
+    });
 
     // 确定：模型与思考等级各写一次，然后关窗
     await page.locator('[data-testid="model-picker-confirm"]').click();
@@ -267,6 +339,27 @@ async function main() {
     );
     check(!(await pickerOpen()), '确定后弹窗关闭');
 
+    await page.getByText('新会话', {exact: true}).first().click();
+    await page.getByPlaceholder('发消息…').waitFor({timeout: 8000});
+    const createCalls = gw.state.calls.filter(c => c.method === 'session.create');
+    const defaultCreate = createCalls[createCalls.length - 1]?.params;
+    check(
+      defaultCreate?.model === 'mock-model-pro' &&
+        defaultCreate?.provider === 'mock' &&
+        defaultCreate?.reasoning_effort === 'high',
+      '新建会话一次携带默认 model/provider/reasoning_effort',
+    );
+    await page
+      .locator('[data-testid="chat-header-model"]')
+      .filter({hasText: 'mock-model-pro'})
+      .waitFor({timeout: 5000});
+    check(
+      (await page.locator('[data-testid="chat-header-model"]').textContent()).includes(
+        'mock-model-pro',
+      ),
+      '新会话头部立即显示默认模型',
+    );
+
     // ─── 6. 取消路径：重开 → 选模型 → 取消 → 不写入 ─────────────────
     await page.getByText('⋯').click();
     await page.getByText('切换模型', {exact: true}).first().click();
@@ -284,6 +377,60 @@ async function main() {
       '取消不写入任何配置',
     );
     check(!(await pickerOpen()), '取消后弹窗关闭');
+
+    // 刷新 + 手机视口：偏好从 localStorage 恢复，窄屏下固定区仍可用
+    await page.setViewportSize({width: 390, height: 844});
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.waitForTimeout(1500);
+    await page.getByText(CONN_NAME, {exact: true}).first().click();
+    await page
+      .locator('[aria-label^="打开 profile"]')
+      .first()
+      .waitFor({timeout: 20000});
+    await page.waitForTimeout(500);
+    await page.locator('[aria-label^="打开 profile"]').first().click();
+    await page.getByText(TITLE, {exact: true}).first().waitFor({timeout: 10000});
+    await page.getByText(TITLE, {exact: true}).first().click();
+    await page.getByPlaceholder('发消息…').waitFor({timeout: 15000});
+    await page.locator('[data-testid="chat-header-model"]').click();
+    await page.getByText('Mock Provider').waitFor({timeout: 8000});
+    check(
+      await page.locator('[data-testid="favorite-model-row-mock/mock-model-pro"]').isVisible(),
+      '刷新后收藏置顶仍恢复',
+    );
+    check(
+      await page.getByText('mock-model-pro · high', {exact: true}).isVisible(),
+      '刷新后 profile 默认模型与思考等级仍恢复',
+    );
+    const mobileConfirm = await page
+      .locator('[data-testid="model-picker-confirm"]')
+      .boundingBox();
+    check(
+      !!mobileConfirm && mobileConfirm.y + mobileConfirm.height <= 844,
+      '手机视口下确定按钮保持可见',
+    );
+    await page.waitForTimeout(350);
+    await page.screenshot({
+      path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-mobile.png'),
+    });
+    const mobileReasoningBefore = await page
+      .locator('[data-testid="model-reasoning-panel"]')
+      .boundingBox();
+    await page.locator('[data-testid="model-options-scroll"]').evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event('scroll', {bubbles: true}));
+    });
+    await page.waitForTimeout(250);
+    const mobileReasoningAfter = await page
+      .locator('[data-testid="model-reasoning-panel"]')
+      .boundingBox();
+    check(
+      !!mobileReasoningBefore &&
+        !!mobileReasoningAfter &&
+        Math.abs(mobileReasoningBefore.y - mobileReasoningAfter.y) < 2,
+      '手机视口滚动模型列表时思考等级区不移动',
+    );
+    await page.locator('[data-testid="model-picker-cancel"]').click();
 
     await page.getByPlaceholder('发消息…').waitFor({timeout: 5000});
     check(pageErrors.length === 0, `无 pageerror（实际 ${pageErrors.length}）`);

@@ -23,6 +23,7 @@ export const Colors = {
   dangerBg: '#FFECE8',
   thinkingBg: '#F7F8FA',
   success: '#00B42A',
+  favorite: '#F7BA1E',
   /** diff 行配色（write_file/patch 变更展示，对齐 web 端红绿口径） */
   diffAddBg: '#E9F7EE',
   diffAddText: '#0E8038',

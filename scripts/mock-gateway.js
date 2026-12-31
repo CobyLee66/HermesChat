@@ -781,7 +781,14 @@ function startMockGateway({
             stored_session_id: created.storedId,
             message_count: 0,
             messages: [],
-            info: mockInfo(created.title),
+            info: {
+              ...mockInfo(created.title),
+              ...(params.model ? {model: String(params.model)} : null),
+              ...(params.provider ? {provider: String(params.provider)} : null),
+              ...(params.reasoning_effort
+                ? {reasoning_effort: String(params.reasoning_effort)}
+                : null),
+            },
           }),
         );
         return;
@@ -996,6 +1003,27 @@ function startMockGateway({
                           ]
                         : ['mock-model', 'mock-model-pro'],
                       total_models: longModelList ? 22 : 2,
+                      capabilities: {
+                        'mock-model': {
+                          reasoning: true,
+                          can_disable_reasoning: true,
+                          reasoning_efforts: [
+                            'none',
+                            'minimal',
+                            'low',
+                            'medium',
+                            'high',
+                            'xhigh',
+                            'max',
+                            'ultra',
+                          ],
+                        },
+                        'mock-model-pro': {
+                          reasoning: true,
+                          can_disable_reasoning: true,
+                          reasoning_efforts: ['none', 'low', 'high'],
+                        },
+                      },
                     },
                   ],
                   model: 'mock-model',

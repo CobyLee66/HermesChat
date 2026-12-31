@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The model picker now keeps thinking levels visible above a separately scrolling model list, supports favorite-pinned models and per-profile default model/thinking-level settings for new sessions, and offers only the thinking levels declared by the selected model when the gateway provides those capabilities.
+
 ## [0.2.11] - 2026-12-27
 
 ### Changed

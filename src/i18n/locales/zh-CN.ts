@@ -243,6 +243,15 @@ export const zhCN: Record<MessageKey, string> = {
   'model.empty': '无可用模型',
   'model.more': '… 共 {count} 个',
   'model.reasoningTitle': '思考等级',
+  'model.favoritesTitle': '收藏置顶',
+  'model.defaultTitle': '新会话默认设置',
+  'model.defaultProfile': '用于 {profile} 的新会话',
+  'model.defaultInherited': '跟随 Hermes profile 配置',
+  'model.setDefault': '将所选模型和等级设为默认',
+  'model.defaultSaved': '已设为默认',
+  'model.clearDefault': '恢复跟随',
+  'model.favoriteAdd': '收藏并置顶 {model}',
+  'model.favoriteRemove': '取消收藏 {model}',
 
   // ── Markdown 复制菜单（web） ──
   'md.copySelection': '复制选中内容',

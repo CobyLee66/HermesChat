@@ -31,6 +31,7 @@ import {initConnectionEngine} from './src/ssh/SshManager';
 import {initWebDirectEngine} from './src/ssh/webDirect';
 import {useConnectionStore} from './src/store/connection';
 import {useDraftStore} from './src/store/drafts';
+import {useModelPreferencesStore} from './src/store/modelPreferences';
 import {useQueuedPromptsStore} from './src/store/queuedPrompts';
 import {initQueuedPromptsEngine} from './src/store/queuedPromptsEngine';
 import {useSessionsStore} from './src/store/sessions';
@@ -61,6 +62,8 @@ function App() {
     loadLocalePreference();
     // 会话列表的按 profile 筛选/排序偏好恢复（进列表前完成，避免首帧闪默认档）
     useSessionsStore.getState().loadSessionListPreferences();
+    // 收藏模型与各 profile 的新会话默认模型/思考等级恢复
+    useModelPreferencesStore.getState().loadPersisted();
     // 输入框草稿恢复（进会话前完成，避免已输入文本闪空）
     void useDraftStore.getState().loadPersisted();
     // 排队消息恢复 + 排水引擎装配（断线/杀进程/重进会话都不丢；连接就绪、

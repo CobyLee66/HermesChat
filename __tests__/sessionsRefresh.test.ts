@@ -19,6 +19,7 @@ import {
 } from '../src/store/connection';
 import {openSessionFlow} from '../src/panels/sessionFlows';
 import {useProfilesStore} from '../src/store/profiles';
+import {useModelPreferencesStore} from '../src/store/modelPreferences';
 import {useSessionsStore} from '../src/store/sessions';
 import {setExecRemote} from '../src/ssh/execRemote';
 import type {RpcClient} from '../src/rpc/client';
@@ -87,6 +88,7 @@ function resetStores() {
     nsMap: null,
   });
   useProfilesStore.setState({list: [], avatars: {}, loading: false, error: null});
+  useModelPreferencesStore.setState({favorites: [], defaultsByProfile: {}});
   setExecRemote(null);
 }
 
@@ -234,6 +236,61 @@ describe('sessions.create 新会话列表可见性', () => {
     expect(rows.filter(r => r.id === 'stored1')).toHaveLength(1);
     expect(state.stale).toBe(true);
     expect(state.nsMap).toBeNull();
+  });
+});
+
+describe('sessions.create 按 profile 使用默认模型与思考等级', () => {
+  beforeEach(() => {
+    resetStores();
+    useConnectionStore.setState({state: 'ready'});
+    mockCall.mockImplementation(async (method: string) => {
+      if (method === 'session.create') {
+        return {
+          session_id: 'live1',
+          stored_session_id: 'stored1',
+          message_count: 0,
+          messages: [],
+          info: {model: 'model-x'},
+        };
+      }
+      throw new Error(`unexpected rpc: ${method}`);
+    });
+  });
+
+  it('create 一次携带该 profile 的 model/provider/reasoning_effort，清除后省略', async () => {
+    useModelPreferencesStore.getState().setDefault('main', {
+      model: 'm-main',
+      provider: 'openai',
+      reasoning: 'high',
+    });
+    useModelPreferencesStore.getState().setDefault('work', {
+      model: 'm-work',
+      provider: 'anthropic',
+      reasoning: 'low',
+    });
+
+    await useSessionsStore.getState().create('main');
+    await useSessionsStore.getState().create('work');
+    const calls = mockCall.mock.calls.filter(call => call[0] === 'session.create');
+    expect(calls[0]?.[1]).toMatchObject({
+      profile: 'main',
+      model: 'm-main',
+      provider: 'openai',
+      reasoning_effort: 'high',
+    });
+    expect(calls[1]?.[1]).toMatchObject({
+      profile: 'work',
+      model: 'm-work',
+      provider: 'anthropic',
+      reasoning_effort: 'low',
+    });
+
+    useModelPreferencesStore.getState().clearDefault('main');
+    await useSessionsStore.getState().create('main');
+    const cleared = mockCall.mock.calls.filter(call => call[0] === 'session.create')[2]?.[1];
+    expect(cleared).not.toHaveProperty('model');
+    expect(cleared).not.toHaveProperty('provider');
+    expect(cleared).not.toHaveProperty('reasoning_effort');
   });
 });
 

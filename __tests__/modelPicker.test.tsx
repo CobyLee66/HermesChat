@@ -15,6 +15,13 @@ import React from 'react';
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 
 import {ModelPicker, type ModelPickerData} from '../src/components/ModelPicker';
+import {useModelPreferencesStore} from '../src/store/modelPreferences';
+
+beforeEach(() => {
+  act(() => {
+    useModelPreferencesStore.setState({favorites: [], defaultsByProfile: {}});
+  });
+});
 
 const DATA: ModelPickerData = {
   models: {
@@ -32,6 +39,7 @@ function render(visible: boolean, load: () => Promise<ModelPickerData>) {
   act(() => {
     tree = create(
       <ModelPicker
+        profile="main"
         visible={visible}
         onClose={() => {}}
         load={load}
@@ -72,6 +80,7 @@ describe('ModelPicker 加载守卫', () => {
       act(() => {
         tree.update(
           <ModelPicker
+        profile="main"
             visible={true}
             onClose={() => {}}
             load={() => Promise.resolve(DATA)}
@@ -93,6 +102,7 @@ describe('ModelPicker 加载守卫', () => {
     act(() => {
       tree.update(
         <ModelPicker
+        profile="main"
           visible={false}
           onClose={() => {}}
           load={load}
@@ -104,6 +114,7 @@ describe('ModelPicker 加载守卫', () => {
     act(() => {
       tree.update(
         <ModelPicker
+        profile="main"
           visible={true}
           onClose={() => {}}
           load={load}
@@ -126,6 +137,7 @@ describe('ModelPicker 加载守卫', () => {
     act(() => {
       tree.update(
         <ModelPicker
+        profile="main"
           visible={false}
           onClose={() => {}}
           load={staleLoad}
@@ -149,6 +161,7 @@ describe('ModelPicker 加载守卫', () => {
     act(() => {
       tree.update(
         <ModelPicker
+        profile="main"
           visible={true}
           onClose={() => {}}
           load={freshLoad}
@@ -191,6 +204,7 @@ function renderInteractive(
   act(() => {
     tree = create(
       <ModelPicker
+        profile="main"
         visible
         onClose={onClose}
         load={load}
@@ -210,6 +224,7 @@ function show(
   act(() => {
     handles.tree.update(
       <ModelPicker
+        profile="main"
         visible={visible}
         onClose={handles.onClose}
         load={load}
@@ -327,5 +342,120 @@ describe('ModelPicker 两步确认（确定才生效）', () => {
     press(h.tree, 'model-picker-confirm');
     expect(h.onPick).not.toHaveBeenCalled();
     expect(h.onClose).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('ModelPicker 收藏、默认设置与模型能力', () => {
+  const capabilityData: ModelPickerData = {
+    models: {
+      providers: [
+        {
+          slug: 'anthropic',
+          name: 'Anthropic',
+          is_current: true,
+          models: ['m1', 'm2'],
+          capabilities: {
+            m2: {reasoning: true, reasoning_efforts: ['none', 'low', 'high']},
+          },
+        },
+      ],
+      model: 'm1',
+      provider: 'anthropic',
+    },
+    reasoning: 'medium',
+  };
+
+  function count(tree: ReactTestRenderer, testID: string): number {
+    return tree.root.findAll(
+      node => node.props?.testID === testID && typeof node.props?.onPress === 'function',
+    ).length;
+  }
+
+  it('思考等级固定在模型 ScrollView 外，默认设置位于滚动模型区', async () => {
+    const h = renderInteractive();
+    await flush();
+    const panel = h.tree.root.findAll(node => node.props?.testID === 'model-reasoning-panel')[0];
+    const scroll = h.tree.root.findAll(node => node.props?.testID === 'model-options-scroll')[0];
+    let current = panel;
+    let nested = false;
+    while (current.parent) {
+      current = current.parent;
+      if (current === scroll) {
+        nested = true;
+        break;
+      }
+    }
+    expect(nested).toBe(false);
+    expect(scroll).toBeDefined();
+  });
+
+  it('星标收藏立即生成置顶分组，取消置顶收藏不发模型切换回调', async () => {
+    const h = renderInteractive();
+    await flush();
+    press(h.tree, 'model-favorite-anthropic/m2');
+    expect(useModelPreferencesStore.getState().favorites).toEqual([
+      {provider: 'anthropic', model: 'm2'},
+    ]);
+    expect(count(h.tree, 'favorite-model-row-anthropic/m2')).toBeGreaterThan(0);
+    expect(h.onPick).not.toHaveBeenCalled();
+    expect(h.onClose).not.toHaveBeenCalled();
+
+    press(h.tree, 'favorite-model-favorite-anthropic/m2');
+    expect(useModelPreferencesStore.getState().favorites).toEqual([]);
+    expect(count(h.tree, 'favorite-model-row-anthropic/m2')).toBe(0);
+  });
+
+  it('所选模型只显示声明的思考等级', async () => {
+    const h = renderInteractive(() => Promise.resolve(capabilityData));
+    await flush();
+    expect(count(h.tree, 'reasoning-chip-medium')).toBeGreaterThan(0);
+    expect(count(h.tree, 'reasoning-chip-ultra')).toBeGreaterThan(0);
+
+    press(h.tree, 'model-row-anthropic/m2');
+    expect(count(h.tree, 'reasoning-chip-medium')).toBe(0);
+    expect(count(h.tree, 'reasoning-chip-ultra')).toBe(0);
+    expect(count(h.tree, 'reasoning-chip-low')).toBeGreaterThan(0);
+    expect(count(h.tree, 'reasoning-chip-high')).toBeGreaterThan(0);
+  });
+
+  it('新模型不支持当前等级时自动选最近档，确定提交有效组合', async () => {
+    const limited = {
+      ...capabilityData,
+      models: {
+        ...capabilityData.models,
+        providers: [
+          {
+            ...capabilityData.models.providers[0],
+            capabilities: {m2: {reasoning: true, reasoning_efforts: ['none', 'low']}},
+          },
+        ],
+      },
+    };
+    const h = renderInteractive(() => Promise.resolve(limited));
+    await flush();
+    press(h.tree, 'model-row-anthropic/m2');
+    press(h.tree, 'model-picker-confirm');
+    expect(h.onPick).toHaveBeenCalledWith('m2', 'anthropic');
+    expect(h.onPickReasoning).toHaveBeenCalledWith('low');
+  });
+
+  it('设为 profile 默认只写本地偏好，不应用当前会话、不关窗', async () => {
+    const h = renderInteractive();
+    await flush();
+    press(h.tree, 'model-row-anthropic/m2');
+    press(h.tree, 'reasoning-chip-high');
+    press(h.tree, 'model-set-default');
+    expect(useModelPreferencesStore.getState().defaultsByProfile.main).toEqual({
+      provider: 'anthropic',
+      model: 'm2',
+      reasoning: 'high',
+    });
+    expect(h.onPick).not.toHaveBeenCalled();
+    expect(h.onPickReasoning).not.toHaveBeenCalled();
+    expect(h.onClose).not.toHaveBeenCalled();
+
+    press(h.tree, 'model-clear-default');
+    expect(useModelPreferencesStore.getState().defaultsByProfile.main).toBeUndefined();
   });
 });

@@ -40,6 +40,7 @@ import type {SessionFilterCategory} from '../utils/sessionSources';
 import {isSessionSortMode, type SessionSortMode} from '../utils/sessionSort';
 import {useChatStore} from './chat';
 import {useDraftStore} from './drafts';
+import {useModelPreferencesStore} from './modelPreferences';
 import {useProfilesStore} from './profiles';
 import {useQueuedPromptsStore} from './queuedPrompts';
 
@@ -310,10 +311,18 @@ export const useSessionsStore = create<SessionsStore>((set, get) => ({
 
   async create(profile, title) {
     const rpc = getRpc();
+    const preference = useModelPreferencesStore.getState().defaultsByProfile[profile];
     const result = await rpc.call<SessionCreateResult>('session.create', {
       profile,
       cols: 100,
       title: title ?? '',
+      ...(preference
+        ? {
+            model: preference.model,
+            provider: preference.provider,
+            reasoning_effort: preference.reasoning,
+          }
+        : null),
     });
     const id = result.stored_session_id || result.session_id;
     const startedAt =
