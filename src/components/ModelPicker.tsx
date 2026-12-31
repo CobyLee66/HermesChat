@@ -405,7 +405,9 @@ function ListBody({
               : t('model.defaultInherited')}
           </Text>
         </View>
-        <View style={[styles.footerActions, compact ? styles.footerActionsCompact : null]}>
+        <View
+          style={[styles.footerActions, compact ? styles.footerActionsCompact : null]}
+          testID="model-picker-actions">
           <TouchableOpacity
             testID="model-picker-cancel"
             style={styles.footerBtn}
@@ -651,7 +653,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginLeft: 'auto',
   },
-  footerActionsCompact: {alignSelf: 'flex-end'},
+  footerActionsCompact: {alignSelf: 'center', marginLeft: 0},
   footerBtn: {
     minHeight: 38,
     justifyContent: 'center',

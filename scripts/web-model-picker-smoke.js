@@ -478,6 +478,15 @@ async function main() {
       !!narrowConfirm && narrowConfirm.y + narrowConfirm.height <= 740,
       '320px 下确定按钮仍完整可见',
     );
+    const narrowCancel = await page
+      .locator('[data-testid="model-picker-cancel"]')
+      .boundingBox();
+    check(
+      !!narrowCancel &&
+        !!narrowConfirm &&
+        Math.abs((narrowCancel.x + narrowConfirm.x + narrowConfirm.width) / 2 - 160) < 2,
+      '320px 下取消/确定按钮组居中',
+    );
     await page.screenshot({
       path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-mobile-320.png'),
     });

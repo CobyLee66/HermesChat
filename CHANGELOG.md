@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Per-profile default model settings now use the model picker footer, with matching Set default and Follow profile default buttons beside the current default model and thinking-level summary instead of a separate card above the model list. On narrow screens, the two buttons share an equal-width row, the default model summary gets a full-width line, and confirmation actions stay right-aligned on the next line.
+- Per-profile default model settings now use the model picker footer, with matching Set default and Follow profile default buttons beside the current default model and thinking-level summary instead of a separate card above the model list. On narrow screens, the two buttons share an equal-width row, the default model summary gets a full-width line, and confirmation actions are centered on the next line.
 
 ### Fixed
 
