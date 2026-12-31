@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import type {LayoutChangeEvent} from 'react-native';
 import type {ModelOptionsResult, ModelProviderRow} from '../rpc/types';
 import {useT} from '../i18n';
 import {useModelPreferencesStore} from '../store/modelPreferences';
@@ -210,6 +211,16 @@ function ListBody({
   const t = useT();
   const {width: windowWidth} = useWindowDimensions();
   const compact = windowWidth < 640;
+  const compactButtonWidthsRef = useRef<Partial<Record<'set' | 'clear', number>>>({});
+  const [compactButtonWidth, setCompactButtonWidth] = useState<number | null>(null);
+  const onCompactButtonLayout = (key: 'set' | 'clear', event: LayoutChangeEvent) => {
+    if (!compact) {
+      return;
+    }
+    compactButtonWidthsRef.current[key] = Math.ceil(event.nativeEvent.layout.width);
+    const width = Math.max(...Object.values(compactButtonWidthsRef.current));
+    setCompactButtonWidth(previous => (previous === width ? previous : width));
+  };
   const favorites = useModelPreferencesStore(s => s.favorites);
   const defaultSelection = useModelPreferencesStore(
     s => s.defaultsByProfile[profile] ?? null,
@@ -335,7 +346,9 @@ function ListBody({
           </ScrollView>
         </>
       )}
-      <View style={[styles.footer, compact ? styles.footerCompact : null]}>
+      <View
+        style={[styles.footer, compact ? styles.footerCompact : null]}
+        testID="model-picker-footer">
         <View
           style={[
             styles.footerDefaultGroup,
@@ -355,11 +368,15 @@ function ListBody({
                 styles.footerDefaultButton,
                 isDefault ? styles.footerDefaultButtonSaved : null,
                 compact ? styles.footerDefaultButtonCompact : null,
+                compact && compactButtonWidth !== null
+                  ? {width: compactButtonWidth}
+                  : null,
                 !canConfirm || !pending?.model || !pending.provider
                   ? styles.defaultButtonDisabled
                   : null,
               ]}
               disabled={!canConfirm || !pending?.model || !pending.provider}
+              onLayout={event => onCompactButtonLayout('set', event)}
               onPress={saveDefault}>
               <Text
                 numberOfLines={1}
@@ -378,11 +395,15 @@ function ListBody({
                 style={[
                   styles.footerDefaultButton,
                   compact ? styles.footerDefaultButtonCompact : null,
+                  compact && compactButtonWidth !== null
+                    ? {width: compactButtonWidth}
+                    : null,
                   !canConfirm || !pending?.model || !pending.provider
                     ? styles.defaultButtonDisabled
                     : null,
                 ]}
                 disabled={!canConfirm || !pending?.model || !pending.provider}
+                onLayout={event => onCompactButtonLayout('clear', event)}
                 onPress={() => clearDefault(profile)}>
                 <Text numberOfLines={1} style={styles.footerDefaultButtonText}>
                   {t('model.clearDefault')}
@@ -563,7 +584,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  footerDefaultButtonsCompact: {width: '100%', flexWrap: 'nowrap'},
+  footerDefaultButtonsCompact: {alignSelf: 'center', flexWrap: 'nowrap'},
   footerDefaultGroupCompact: {
     width: '100%',
     flexDirection: 'column',
@@ -580,7 +601,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.accent,
   },
   footerDefaultButtonCompact: {
-    flex: 1,
+    flexShrink: 0,
     minWidth: 0,
     alignItems: 'center',
     paddingHorizontal: 8,
@@ -653,7 +674,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginLeft: 'auto',
   },
-  footerActionsCompact: {alignSelf: 'center', marginLeft: 0},
+  footerActionsCompact: {alignSelf: 'flex-end'},
   footerBtn: {
     minHeight: 38,
     justifyContent: 'center',

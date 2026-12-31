@@ -455,6 +455,12 @@ async function main() {
     const narrowSummary = await page
       .locator('[data-testid="model-default-summary"]')
       .boundingBox();
+    const narrowDefaultActions = await page
+      .locator('[data-testid="model-default-actions"]')
+      .boundingBox();
+    const narrowFooter = await page
+      .locator('[data-testid="model-picker-footer"]')
+      .boundingBox();
     const narrowConfirm = await page
       .locator('[data-testid="model-picker-confirm"]')
       .boundingBox();
@@ -463,8 +469,19 @@ async function main() {
         !!narrowFollow &&
         narrowSet.x >= 0 &&
         narrowFollow.x + narrowFollow.width <= 320 &&
-        Math.abs(narrowSet.y - narrowFollow.y) < 2,
-      '320px 下两个默认按钮同排且不溢出',
+        Math.abs(narrowSet.y - narrowFollow.y) < 2 &&
+        Math.abs(narrowSet.width - narrowFollow.width) < 2,
+      '320px 下两个默认按钮同排等宽且不溢出',
+    );
+    check(
+      !!narrowDefaultActions &&
+        !!narrowFooter &&
+        narrowDefaultActions.width < narrowFooter.width &&
+        Math.abs(
+          narrowDefaultActions.x + narrowDefaultActions.width / 2 -
+            (narrowFooter.x + narrowFooter.width / 2),
+        ) < 2,
+      '320px 下默认按钮组紧凑且整体居中',
     );
     check(
       !!narrowSet &&
@@ -484,8 +501,11 @@ async function main() {
     check(
       !!narrowCancel &&
         !!narrowConfirm &&
-        Math.abs((narrowCancel.x + narrowConfirm.x + narrowConfirm.width) / 2 - 160) < 2,
-      '320px 下取消/确定按钮组居中',
+        !!narrowFooter &&
+        Math.abs(
+          narrowFooter.x + narrowFooter.width - 16 - (narrowConfirm.x + narrowConfirm.width),
+        ) < 2,
+      '320px 下取消/确定按钮组靠右对齐',
     );
     await page.screenshot({
       path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-mobile-320.png'),
