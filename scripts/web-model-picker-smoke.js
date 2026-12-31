@@ -435,6 +435,52 @@ async function main() {
         Math.abs(mobileReasoningBefore.y - mobileReasoningAfter.y) < 2,
       '手机视口滚动模型列表时思考等级区不移动',
     );
+    // 长模型名 + 320px 超窄屏：两按钮等宽、摘要独立一行且不得横向溢出
+    await page
+      .locator('[data-testid="model-row-mock/mock-model-extra-20"]')
+      .scrollIntoViewIfNeeded();
+    await page.locator('[data-testid="model-row-mock/mock-model-extra-20"]').click();
+    await page.locator('[data-testid="reasoning-chip-high"]').click();
+    await page.locator('[data-testid="model-set-default"]').click();
+    await page.setViewportSize({width: 320, height: 740});
+    await page.waitForTimeout(350);
+    check(
+      await page.getByText('默认：mock-model-extra-20 · high', {exact: true}).isVisible(),
+      '320px 下长默认模型与等级完整显示',
+    );
+    const narrowSet = await page.locator('[data-testid="model-set-default"]').boundingBox();
+    const narrowFollow = await page
+      .locator('[data-testid="model-clear-default"]')
+      .boundingBox();
+    const narrowSummary = await page
+      .locator('[data-testid="model-default-summary"]')
+      .boundingBox();
+    const narrowConfirm = await page
+      .locator('[data-testid="model-picker-confirm"]')
+      .boundingBox();
+    check(
+      !!narrowSet &&
+        !!narrowFollow &&
+        narrowSet.x >= 0 &&
+        narrowFollow.x + narrowFollow.width <= 320 &&
+        Math.abs(narrowSet.y - narrowFollow.y) < 2,
+      '320px 下两个默认按钮同排且不溢出',
+    );
+    check(
+      !!narrowSet &&
+        !!narrowSummary &&
+        narrowSummary.y >= narrowSet.y + narrowSet.height - 2 &&
+        narrowSummary.x >= 0 &&
+        narrowSummary.x + narrowSummary.width <= 320,
+      '320px 下默认摘要独立一行且不横向溢出',
+    );
+    check(
+      !!narrowConfirm && narrowConfirm.y + narrowConfirm.height <= 740,
+      '320px 下确定按钮仍完整可见',
+    );
+    await page.screenshot({
+      path: path.join(ROOT, 'docs', 'screenshots', 'model-picker-mobile-320.png'),
+    });
     await page.locator('[data-testid="model-picker-cancel"]').click();
 
     await page.getByPlaceholder('发消息…').waitFor({timeout: 5000});

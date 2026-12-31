@@ -8,6 +8,7 @@ import {
   Text,
   TouchableOpacity,
   TouchableWithoutFeedback,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -207,6 +208,8 @@ function ListBody({
   onCancel: () => void;
 }) {
   const t = useT();
+  const {width: windowWidth} = useWindowDimensions();
+  const compact = windowWidth < 640;
   const favorites = useModelPreferencesStore(s => s.favorites);
   const defaultSelection = useModelPreferencesStore(
     s => s.defaultsByProfile[profile] ?? null,
@@ -332,43 +335,68 @@ function ListBody({
           </ScrollView>
         </>
       )}
-      <View style={styles.footer}>
-        <View style={styles.footerDefaultGroup} testID="model-default-footer">
-          <TouchableOpacity
-            testID="model-set-default"
-            accessibilityRole="button"
+      <View style={[styles.footer, compact ? styles.footerCompact : null]}>
+        <View
+          style={[
+            styles.footerDefaultGroup,
+            compact ? styles.footerDefaultGroupCompact : null,
+          ]}
+          testID="model-default-footer">
+          <View
             style={[
-              styles.footerDefaultButton,
-              isDefault ? styles.footerDefaultButtonSaved : null,
-              !canConfirm || !pending?.model || !pending.provider ? styles.defaultButtonDisabled : null,
+              styles.footerDefaultButtons,
+              compact ? styles.footerDefaultButtonsCompact : null,
             ]}
-            disabled={!canConfirm || !pending?.model || !pending.provider}
-            onPress={saveDefault}>
-            <Text
-              style={[
-                styles.footerDefaultButtonText,
-                isDefault ? styles.footerDefaultButtonTextSaved : null,
-              ]}>
-              {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
-            </Text>
-          </TouchableOpacity>
-          {defaultSelection ? (
+            testID="model-default-actions">
             <TouchableOpacity
-              testID="model-clear-default"
+              testID="model-set-default"
               accessibilityRole="button"
-              accessibilityLabel={t('model.clearDefault')}
               style={[
                 styles.footerDefaultButton,
+                isDefault ? styles.footerDefaultButtonSaved : null,
+                compact ? styles.footerDefaultButtonCompact : null,
                 !canConfirm || !pending?.model || !pending.provider
                   ? styles.defaultButtonDisabled
                   : null,
               ]}
               disabled={!canConfirm || !pending?.model || !pending.provider}
-              onPress={() => clearDefault(profile)}>
-              <Text style={styles.footerDefaultButtonText}>{t('model.clearDefault')}</Text>
+              onPress={saveDefault}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.footerDefaultButtonText,
+                  isDefault ? styles.footerDefaultButtonTextSaved : null,
+                ]}>
+                {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
+              </Text>
             </TouchableOpacity>
-          ) : null}
-          <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">
+            {defaultSelection ? (
+              <TouchableOpacity
+                testID="model-clear-default"
+                accessibilityRole="button"
+                accessibilityLabel={t('model.clearDefault')}
+                style={[
+                  styles.footerDefaultButton,
+                  compact ? styles.footerDefaultButtonCompact : null,
+                  !canConfirm || !pending?.model || !pending.provider
+                    ? styles.defaultButtonDisabled
+                    : null,
+                ]}
+                disabled={!canConfirm || !pending?.model || !pending.provider}
+                onPress={() => clearDefault(profile)}>
+                <Text numberOfLines={1} style={styles.footerDefaultButtonText}>
+                  {t('model.clearDefault')}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          <Text
+            style={[
+              styles.footerDefaultText,
+              compact ? styles.footerDefaultTextCompact : null,
+            ]}
+            numberOfLines={2}
+            testID="model-default-summary">
             {defaultSelection
               ? t('model.defaultSummary', {
                   model: defaultSelection.model,
@@ -377,7 +405,7 @@ function ListBody({
               : t('model.defaultInherited')}
           </Text>
         </View>
-        <View style={styles.footerActions}>
+        <View style={[styles.footerActions, compact ? styles.footerActionsCompact : null]}>
           <TouchableOpacity
             testID="model-picker-cancel"
             style={styles.footerBtn}
@@ -527,6 +555,18 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexShrink: 1,
   },
+  footerDefaultButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  footerDefaultButtonsCompact: {width: '100%', flexWrap: 'nowrap'},
+  footerDefaultGroupCompact: {
+    width: '100%',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   footerDefaultButton: {
     minHeight: 36,
     justifyContent: 'center',
@@ -536,6 +576,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.accent,
+  },
+  footerDefaultButtonCompact: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    paddingHorizontal: 8,
   },
   footerDefaultButtonSaved: {backgroundColor: Colors.fill, borderColor: Colors.border},
   footerDefaultButtonText: {fontSize: 12, color: Colors.accentDark, fontWeight: '600'},
@@ -547,6 +593,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: Colors.textSecondary,
   },
+  footerDefaultTextCompact: {width: '100%', maxWidth: '100%', marginTop: 2},
   defaultButtonDisabled: {opacity: 0.45},
   modelSection: {marginTop: 8},
   providerHeader: {
@@ -597,12 +644,14 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.border,
   },
+  footerCompact: {flexDirection: 'column', alignItems: 'stretch'},
   footerActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
     marginLeft: 'auto',
   },
+  footerActionsCompact: {alignSelf: 'flex-end'},
   footerBtn: {
     minHeight: 38,
     justifyContent: 'center',

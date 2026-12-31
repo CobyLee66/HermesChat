@@ -479,7 +479,15 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
       defaultFooter.props.children.map(
         (child: {props?: {testID?: string}}) => child.props?.testID,
       ),
-    ).toEqual(['model-set-default', 'model-clear-default', 'model-default-summary']);
+    ).toEqual(['model-default-actions', 'model-default-summary']);
+    const defaultActions = h.tree.root.findAll(
+      node => node.props?.testID === 'model-default-actions',
+    )[0];
+    expect(
+      defaultActions.props.children.map(
+        (child: {props?: {testID?: string}}) => child.props?.testID,
+      ),
+    ).toEqual(['model-set-default', 'model-clear-default']);
     expect(JSON.stringify(h.tree.toJSON())).toContain('跟随 Profile 默认');
     const clearDefaultButton = pressable(h.tree, 'model-clear-default');
     expect(StyleSheet.flatten(clearDefaultButton.props.style)).toMatchObject({
