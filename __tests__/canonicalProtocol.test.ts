@@ -87,6 +87,29 @@ describe('CanonicalSessionProtocol 会话与历史投影', () => {
     expect(calls[1].params).toMatchObject({title: '命名会话'});
   });
 
+  it('默认模型创建把旧 reasoning_effort 转为 canonical reasoning', async () => {
+    const protocol = new CanonicalSessionProtocol();
+    const {next, calls} = mockNext(() => snapshot({display_messages: []}));
+
+    await protocol.call(
+      'session.create',
+      {
+        profile: 'main',
+        model: 'm1',
+        provider: 'openai',
+        reasoning_effort: 'high',
+      },
+      next,
+    );
+
+    expect(calls[0].params).toMatchObject({
+      model: 'm1',
+      provider: 'openai',
+      reasoning: 'high',
+    });
+    expect(calls[0].params).not.toHaveProperty('reasoning_effort');
+  });
+
   it('resume 请求 display_projection，工具名称/参数来自 display_messages', async () => {
     const protocol = new CanonicalSessionProtocol();
     const {next, calls} = mockNext(() => snapshot());
@@ -1007,17 +1030,28 @@ describe('RpcClient canonical 握手集成', () => {
     const ws = FakeWebSocket.instances[0];
     ws.ready(true);
     await pending;
-    await client.call('session.create', {profile: 'main', cols: 100, title: ''});
+    await client.call('session.create', {
+      profile: 'main',
+      cols: 100,
+      title: '',
+      model: 'm1',
+      provider: 'openai',
+      reasoning_effort: 'high',
+    });
 
     expect(ws.sent[0].method).toBe('runtime.describe');
     const create = ws.sent.find(request => request.method === 'session.create');
     expect(create?.params).toMatchObject({
       profile: 'main',
+      model: 'm1',
+      provider: 'openai',
+      reasoning: 'high',
       source: 'gui',
       request_id: expect.any(String),
     });
     expect(create?.params).not.toHaveProperty('cols');
     expect(create?.params).not.toHaveProperty('title');
+    expect(create?.params).not.toHaveProperty('reasoning_effort');
     client.disconnect();
   });
 
@@ -1228,9 +1262,19 @@ describe('RpcClient canonical 握手集成', () => {
     const ws = FakeWebSocket.instances[0];
     ws.ready(false);
     await pending;
-    await client.call('session.create', {profile: 'main', cols: 100, title: ''});
+    await client.call('session.create', {
+      profile: 'main',
+      cols: 100,
+      title: '',
+      reasoning_effort: 'high',
+    });
 
-    expect(ws.sent[0].params).toEqual({profile: 'main', cols: 100, title: ''});
+    expect(ws.sent[0].params).toEqual({
+      profile: 'main',
+      cols: 100,
+      title: '',
+      reasoning_effort: 'high',
+    });
     client.disconnect();
   });
 });

@@ -282,6 +282,11 @@ async function main() {
         (await pickerOpen()),
       '设为默认不应用当前会话、不关闭弹窗',
     );
+    check(
+      (await page.locator('[data-testid="model-default-summary"]').textContent()) ===
+        '默认：mock-model-pro · high',
+      'footer 右侧显示当前默认模型与思考等级',
+    );
 
     await page.waitForTimeout(350);
     await page.screenshot({
@@ -399,7 +404,7 @@ async function main() {
       '刷新后收藏置顶仍恢复',
     );
     check(
-      await page.getByText('mock-model-pro · high', {exact: true}).isVisible(),
+      await page.getByText('默认：mock-model-pro · high', {exact: true}).isVisible(),
       '刷新后 profile 默认模型与思考等级仍恢复',
     );
     const mobileConfirm = await page

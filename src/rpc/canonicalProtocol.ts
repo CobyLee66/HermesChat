@@ -443,6 +443,15 @@ export class CanonicalSessionProtocol {
     if (method === 'session.create') {
       const input = {...params};
       delete input.cols;
+      // 官方 canonical create 只认 reasoning；旧客户端的 reasoning_effort 必须在
+      // 适配层转换，否则会被 canonical_param_problems 以 invalid_params 拒绝。
+      if (input.reasoning_effort !== undefined) {
+        const effort = input.reasoning_effort;
+        delete input.reasoning_effort;
+        if (typeof effort === 'string' && effort) {
+          input.reasoning = effort;
+        }
+      }
       // 未命名新会话在旧客户端里用空串表示；canonical 会把空标题
       // sanitize 成 None 并拒绝，必须与真正的命名请求区分开。
       if (input.title === '') {

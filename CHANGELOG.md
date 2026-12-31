@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Per-profile default model settings now use the model picker footer, with a Set default button beside the current default model and thinking-level summary instead of a separate card above the model list.
+
+### Fixed
+
+- Creating a session with per-profile default model settings no longer fails with `invalid_params` on canonical gateways: the adapter now maps the legacy `reasoning_effort` option to canonical `reasoning` while preserving the standalone request format.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

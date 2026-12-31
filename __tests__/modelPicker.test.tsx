@@ -339,6 +339,7 @@ describe('ModelPicker 两步确认（确定才生效）', () => {
     const h = renderInteractive(load);
     // jest 直接调 onPress 会绕过 disabled，故断言 prop
     expect(pressable(h.tree, 'model-picker-confirm').props.disabled).toBe(true);
+    expect(pressable(h.tree, 'model-set-default').props.disabled).toBe(true);
     press(h.tree, 'model-picker-confirm');
     expect(h.onPick).not.toHaveBeenCalled();
     expect(h.onClose).not.toHaveBeenCalled();
@@ -372,7 +373,7 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
     ).length;
   }
 
-  it('思考等级固定在模型 ScrollView 外，默认设置位于滚动模型区', async () => {
+  it('思考等级固定在模型 ScrollView 外，默认设置位于 footer 而非列表顶部', async () => {
     const h = renderInteractive();
     await flush();
     const panel = h.tree.root.findAll(node => node.props?.testID === 'model-reasoning-panel')[0];
@@ -387,7 +388,21 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
       }
     }
     expect(nested).toBe(false);
-    expect(scroll).toBeDefined();
+
+    const setDefault = pressable(h.tree, 'model-set-default');
+    current = setDefault;
+    nested = false;
+    while (current.parent) {
+      current = current.parent;
+      if (current === scroll) {
+        nested = true;
+        break;
+      }
+    }
+    expect(nested).toBe(false);
+    expect(
+      h.tree.root.findAll(node => node.props?.testID === 'model-default-summary').length,
+    ).toBeGreaterThan(0);
   });
 
   it('星标收藏立即生成置顶分组，取消置顶收藏不发模型切换回调', async () => {
@@ -454,8 +469,10 @@ describe('ModelPicker 收藏、默认设置与模型能力', () => {
     expect(h.onPick).not.toHaveBeenCalled();
     expect(h.onPickReasoning).not.toHaveBeenCalled();
     expect(h.onClose).not.toHaveBeenCalled();
+    expect(JSON.stringify(h.tree.toJSON())).toContain('默认：m2 · high');
 
     press(h.tree, 'model-clear-default');
     expect(useModelPreferencesStore.getState().defaultsByProfile.main).toBeUndefined();
+    expect(JSON.stringify(h.tree.toJSON())).toContain('默认：跟随 Hermes profile 配置');
   });
 });

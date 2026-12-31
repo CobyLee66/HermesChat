@@ -226,7 +226,7 @@ function ListBody({
   });
 
   const saveDefault = () => {
-    if (!models || !pending || !pending.model || !pending.provider) {
+    if (!canConfirm || !models || !pending || !pending.model || !pending.provider) {
       return;
     }
     const reasoning = nearestReasoningLevel(pending.reasoning, levels);
@@ -279,47 +279,6 @@ function ListBody({
           </View>
 
           <ScrollView style={styles.list} testID="model-options-scroll">
-            <View style={styles.defaultCard}>
-              <Text style={styles.defaultTitle}>{t('model.defaultTitle')}</Text>
-              <Text style={styles.defaultProfile}>{t('model.defaultProfile', {profile})}</Text>
-              <Text style={styles.defaultValue} numberOfLines={2}>
-                {defaultSelection
-                  ? `${defaultSelection.model} · ${defaultSelection.reasoning}`
-                  : t('model.defaultInherited')}
-              </Text>
-              <View style={styles.defaultActions}>
-                <TouchableOpacity
-                  testID="model-set-default"
-                  accessibilityRole="button"
-                  style={[
-                    styles.defaultSetButton,
-                    isDefault ? styles.defaultSetButtonSaved : null,
-                    !pending?.model || !pending.provider
-                      ? styles.defaultButtonDisabled
-                      : null,
-                  ]}
-                  disabled={!pending?.model || !pending.provider}
-                  onPress={saveDefault}>
-                  <Text
-                    style={[
-                      styles.defaultSetText,
-                      isDefault ? styles.defaultSetTextSaved : null,
-                    ]}>
-                    {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
-                  </Text>
-                </TouchableOpacity>
-                {defaultSelection ? (
-                  <TouchableOpacity
-                    testID="model-clear-default"
-                    accessibilityRole="button"
-                    style={styles.defaultClearButton}
-                    onPress={() => clearDefault(profile)}>
-                    <Text style={styles.defaultClearText}>{t('model.clearDefault')}</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-
             {favoriteRows.length > 0 ? (
               <View style={styles.modelSection}>
                 <Text style={styles.providerHeader}>{t('model.favoritesTitle')}</Text>
@@ -374,21 +333,61 @@ function ListBody({
         </>
       )}
       <View style={styles.footer}>
-        <TouchableOpacity
-          testID="model-picker-cancel"
-          style={styles.footerBtn}
-          activeOpacity={0.8}
-          onPress={onCancel}>
-          <Text style={styles.footerBtnText}>{t('common.cancel')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          testID="model-picker-confirm"
-          style={[styles.footerBtnPrimary, canConfirm ? null : styles.footerBtnPrimaryDisabled]}
-          activeOpacity={0.8}
-          disabled={!canConfirm}
-          onPress={onConfirm}>
-          <Text style={styles.footerBtnPrimaryText}>{t('common.ok')}</Text>
-        </TouchableOpacity>
+        <View style={styles.footerDefaultGroup}>
+          <TouchableOpacity
+            testID="model-set-default"
+            accessibilityRole="button"
+            style={[
+              styles.footerDefaultButton,
+              isDefault ? styles.footerDefaultButtonSaved : null,
+              !canConfirm || !pending?.model || !pending.provider ? styles.defaultButtonDisabled : null,
+            ]}
+            disabled={!canConfirm || !pending?.model || !pending.provider}
+            onPress={saveDefault}>
+            <Text
+              style={[
+                styles.footerDefaultButtonText,
+                isDefault ? styles.footerDefaultButtonTextSaved : null,
+              ]}>
+              {t(isDefault ? 'model.defaultSaved' : 'model.setDefault')}
+            </Text>
+          </TouchableOpacity>
+          <Text style={styles.footerDefaultText} numberOfLines={2} testID="model-default-summary">
+            {defaultSelection
+              ? t('model.defaultSummary', {
+                  model: defaultSelection.model,
+                  reasoning: defaultSelection.reasoning,
+                })
+              : t('model.defaultInherited')}
+          </Text>
+          {defaultSelection ? (
+            <TouchableOpacity
+              testID="model-clear-default"
+              accessibilityRole="button"
+              accessibilityLabel={t('model.clearDefault')}
+              style={styles.footerDefaultClear}
+              onPress={() => clearDefault(profile)}>
+              <Text style={styles.footerDefaultClearText}>{t('model.clearDefault')}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        <View style={styles.footerActions}>
+          <TouchableOpacity
+            testID="model-picker-cancel"
+            style={styles.footerBtn}
+            activeOpacity={0.8}
+            onPress={onCancel}>
+            <Text style={styles.footerBtnText}>{t('common.cancel')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="model-picker-confirm"
+            style={[styles.footerBtnPrimary, canConfirm ? null : styles.footerBtnPrimaryDisabled]}
+            activeOpacity={0.8}
+            disabled={!canConfirm}
+            onPress={onConfirm}>
+            <Text style={styles.footerBtnPrimaryText}>{t('common.ok')}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </>
   );
@@ -514,19 +513,15 @@ const styles = StyleSheet.create({
   chipText: {fontSize: 13, color: Colors.text},
   chipTextActive: {color: '#FFFFFF', fontWeight: '600'},
   list: {flexShrink: 1, paddingHorizontal: 16},
-  defaultCard: {
-    marginTop: 14,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: Colors.fillSubtle,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
+  footerDefaultGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    flexGrow: 1,
+    flexShrink: 1,
   },
-  defaultTitle: {fontSize: 13, fontWeight: '600', color: Colors.text},
-  defaultProfile: {fontSize: 12, color: Colors.textSecondary, marginTop: 3},
-  defaultValue: {fontSize: 13, color: Colors.textSecondary, marginTop: 8},
-  defaultActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10},
-  defaultSetButton: {
+  footerDefaultButton: {
     minHeight: 36,
     justifyContent: 'center',
     borderRadius: 8,
@@ -536,17 +531,22 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.accent,
   },
-  defaultSetButtonSaved: {backgroundColor: Colors.fill, borderColor: Colors.border},
-  defaultSetText: {fontSize: 12, color: Colors.accentDark, fontWeight: '600'},
-  defaultSetTextSaved: {color: Colors.textSecondary},
-  defaultClearButton: {
+  footerDefaultButtonSaved: {backgroundColor: Colors.fill, borderColor: Colors.border},
+  footerDefaultButtonText: {fontSize: 12, color: Colors.accentDark, fontWeight: '600'},
+  footerDefaultButtonTextSaved: {color: Colors.textSecondary},
+  footerDefaultText: {
+    flexShrink: 1,
+    maxWidth: 230,
+    fontSize: 11,
+    lineHeight: 16,
+    color: Colors.textSecondary,
+  },
+  footerDefaultClear: {
     minHeight: 36,
     justifyContent: 'center',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 2,
   },
-  defaultClearText: {fontSize: 12, color: Colors.textSecondary},
+  footerDefaultClearText: {fontSize: 11, color: Colors.textSecondary},
   defaultButtonDisabled: {opacity: 0.45},
   modelSection: {marginTop: 8},
   providerHeader: {
@@ -587,13 +587,21 @@ const styles = StyleSheet.create({
   more: {fontSize: 12, color: Colors.textSecondary, paddingHorizontal: 8, paddingBottom: 6},
   footer: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
     marginTop: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.border,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginLeft: 'auto',
   },
   footerBtn: {
     minHeight: 38,
